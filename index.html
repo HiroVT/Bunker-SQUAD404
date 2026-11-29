@@ -73,6 +73,19 @@ dt{color:#c9a96a;font-size:15px;margin-top:8px}dd{margin:0}
 .die.land{animation:land .5s ease-out}.die.hi{border-color:#e0553f;box-shadow:0 0 22px 5px #e0553f}
 @keyframes tumble{0%{transform:translateY(0) rotate(0)}25%{transform:translateY(-26px) rotate(110deg)}50%{transform:translateY(0) rotate(190deg)}75%{transform:translateY(-14px) rotate(280deg)}100%{transform:translateY(0) rotate(360deg)}}
 @keyframes land{0%{transform:scale(1.35) rotate(15deg)}60%{transform:scale(.92)}100%{transform:scale(1)}}
+html,body{height:auto!important;overflow-y:auto!important;overflow-x:hidden}
+#app.rpgui-content{position:static!important;height:auto!important;min-height:100vh;overflow:visible!important}
+textarea,.rpgui-content textarea{resize:vertical!important;min-height:70px;box-sizing:border-box;max-height:none!important}
+.sel{border:3px double #f2c55c;background:rgba(0,0,0,.35);padding:8px 16px 12px;margin:14px 0}
+.tile{display:flex;align-items:center;gap:10px;width:100%;text-align:left;background:#241a12;color:#d9c08a;border:2px solid #6b5230;padding:8px 12px;font:18px Philosopher,serif;cursor:pointer;margin:4px 0}
+.tile:hover{border-color:#a98a4e}
+.tile.on{background:#4a3820;color:#fff2cf;border-color:#f2c55c;box-shadow:0 0 10px rgba(242,197,92,.45)}
+.tk{width:22px;height:22px;border:2px solid #8a6a36;display:grid;place-items:center;color:#f2c55c;flex:none;background:#120d0a;font-size:16px}
+.tile.on .tk{border-color:#f2c55c}
+.pcard{border:2px solid #6b5230;padding:4px 10px 8px;margin:10px 0;background:rgba(0,0,0,.25)}.pcard.on{border-color:#f2c55c}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin:4px 0 2px 32px}
+.chip{background:#241a12;color:#d9c08a;border:2px solid #6b5230;padding:2px 12px;font:16px Philosopher,serif;cursor:pointer}
+.chip.on{background:#6b5230;color:#fff2cf;border-color:#f2c55c;box-shadow:0 0 8px rgba(242,197,92,.4)}
 </style>
 </head>
 <body>
@@ -128,17 +141,25 @@ function resolve(){
   return{...src,bunker:bl[Math.floor(Math.random()*bl.length)]||'',seats:cfg.seats||src.seats||''};
 }
 const ck=(type,on,f,nm)=>{const e=h('input',{type,style:'width:auto;margin-right:6px;accent-color:#f2c55c',...(nm?{name:nm}:{}),on:{change:f}});e.checked=!!on;return e};
+const tile=(on,f,txt)=>h('button',{c:'tile'+(on?' on':''),type:'button',on:{click:f}},h('span',{c:'tk'},on?'✔':''),h('span',{},txt));
 function selUI(){
   const A=allP(),rand=opt.dm=='rand',ns=rand?[...new Set([cfg.name,...Object.keys(A)])]:[cfg.name];
-  return h('div',{},h('h3',{},'Катастрофа'),
-    h('label',{c:'opt'},ck('radio',!rand,()=>{opt.dm='one';so();render()},'dm'),'Только текущий пресет'),
-    h('label',{c:'opt'},ck('radio',rand,()=>{opt.dm='rand';so();render()},'dm'),'Случайная из отмеченных пресетов'),
-    h('h3',{},'Бункер'),
-    h('p',{c:'hint'},'Отметьте один бункер — выпадет именно он. Отметьте несколько — случайный из них. Ничего не отмечено — случайный из всех бункеров катастрофы.'),
-    ns.map(n=>{const src=n==cfg.name?cfg:A[n],bp=opt.bp[n]||[];
-      return h('div',{c:'pset'},
-        rand?h('label',{},ck('checkbox',opt.dp.includes(n),e=>{opt.dp=e.target.checked?[...opt.dp,n]:opt.dp.filter(x=>x!=n);so()}),n):h('b',{},n),
-        blocks(src.bunker).map(b=>{const x=ttl(b);return h('label',{c:'bk'},ck('checkbox',bp.includes(x),e=>{opt.bp[n]=e.target.checked?[...bp,x]:bp.filter(y=>y!=x);so()}),x)}))}));
+  const set=(k,v)=>{opt[k]=v;so();render()},all=ns.every(n=>opt.dp.includes(n));
+  return h('div',{},
+    h('div',{c:'sel'},h('h2',{},'1. Катастрофа'),
+      tile(!rand,()=>set('dm','one'),'Одна: текущий пресет («'+cfg.name+'»)'),
+      tile(rand,()=>set('dm','rand'),'Случайная из выбранных пресетов'),
+      rand?h('div',{},h('hr',{c:'golden'}),
+        tile(all,()=>set('dp',all?[]:[...ns]),'Выбрать все пресеты ('+ns.length+')'),
+        h('p',{c:'hint'},opt.dp.length?'Отмечено пресетов: '+opt.dp.length:'Ничего не отмечено, поэтому будет взят текущий пресет.')):null),
+    h('div',{c:'sel'},h('h2',{},'2. Бункер'),
+      h('p',{c:'hint'},'Отметьте один бункер, и выпадет именно он. Несколько, и будет случайный из них. Ни одного, и выпадет случайный из всех бункеров катастрофы.'),
+      ns.map(n=>{const src=n==cfg.name?cfg:A[n],bp=opt.bp[n]||[],on=!rand||opt.dp.includes(n);
+        return h('div',{c:'pcard'+(on?' on':'')},
+          rand?tile(opt.dp.includes(n),()=>set('dp',on?opt.dp.filter(x=>x!=n):[...opt.dp,n]),n):h('h3',{},n),
+          h('div',{c:'chips'},blocks(src.bunker).map(b=>{const x=ttl(b),s=bp.includes(x);
+            return h('button',{c:'chip'+(s?' on':''),type:'button',on:{click:()=>{opt.bp[n]=s?bp.filter(y=>y!=x):[...bp,x];so();render()}}},(s?'✔ ':'')+x)})))}))
+  );
 }
 /* аватары: avatars/01.png … avatars/48.png */
 for(let i=1;i<=48;i++){const id=String(i).padStart(2,'0'),im=new Image();im.onload=()=>{AV.push(id);AV.sort();if(document.querySelector('.avgrid'))openPick()};im.src='avatars/'+id+'.png'}
@@ -330,6 +351,7 @@ function lobby(){
   if(tab=='world'&&me)return P(h('h2',{},'Мир игры'),pbar(),
     h('p',{c:'hint'},'Тексты увидят все игроки, концовка откроется в конце. В любом блоке можно добавить строку «Картинка: файл.jpg» (файл лежит в папке scenes/). В блоке бункера ещё можно написать «Недостаток: ...» — это скрытая тайна, которую увидит один случайный игрок. Бункеров можно описать несколько, разделяя их строкой ---.'),
     T('disaster',6,'Описание катастрофы'),T('bunker',12,'Бункеры (несколько — через строку ---)'),T('ending',5,'Описание концовки'));
+  if(tab=='pick'&&me)return P(h('h2',{},'Выбор катастрофы и бункера'),selUI());
   if(tab=='deck'&&me)return P(h('h2',{},'Колода карточек'),pbar(),
     h('p',{c:'hint'},'Одна категория на строку: «Название: вариант | вариант | вариант». Плюс у названия («Ремесло+») добавляет каждому варианту уровень опыта, а строка «@опыт: ...» задаёт сами уровни. После «~» пишется подсказка, она всплывёт у курсора на раскрытой карточке. Меняйте и добавляйте что угодно.'),
     T('deck',14,''));
@@ -343,7 +365,7 @@ function lobby(){
     me?h('div',{},h('h2',{},'Подготовка'),
       h('p',{c:'hint'},'Пресет «'+cfg.name+'». Мир и колоду меняйте на соседних страницах.'),
       h('label',{},'Мест в бункере',h('input',{c:'ed',type:'number',min:1,value:cfg.seats||'',placeholder:'по умолчанию половина игроков',on:{input:e=>{cfg.seats=e.target.value;sv()},blur:lazy}})),
-      selUI(),
+      h('p',{c:'hint'},'Катастрофа: '+(opt.dm=='rand'&&opt.dp.length?'случайная из '+opt.dp.length+' пресетов':cfg.name)+'. Менять на вкладке «Выбор».'),
       B('Начать игру',()=>act({t:'start',cfg:resolve()}),{g:1,d:V.players.length<2}),
       V.players.length<2?h('p',{c:'hint'},'Нужно минимум два игрока.'):'')
     :h('p',{c:'hint'},'Ждём, пока ведущий начнёт игру…')));
@@ -371,7 +393,7 @@ function game(){
   if(tab=='world')return P(h('h2',{},'Катастрофа'),scene(V.dImg),h('p',{c:'txt'},V.disaster||'—'),h('hr',{c:'golden'}),h('h2',{},'Бункер'),scene(V.bImg),h('p',{c:'txt'},V.bunker||'—'),secBox());
   if(tab=='end')return P(h('h2',{},'Концовка'),scene(V.eImg),h('p',{c:'txt'},V.ending||'—'),secBox(),h('hr',{c:'golden'}),
     h('h3',{},'Выжившие'),h('ul',{},V.players.filter(p=>p.alive).map(p=>h('li',{},p.name+' — '+p.cards.map(c=>c.v).join(', ')))),
-    me?B('Новая игра',()=>act({t:'again'}),{g:1}):null,B('В главное меню',leave));
+    h('div',{c:'row',style:'gap:0'},me?B('Новая игра',()=>act({t:'again'}),{g:1}):null,h('span',{style:'margin-left:-24px'},B('В главное меню',leave))));
   if(tab=='log'){
     const out=[];let r=0;
     V.log.forEach(e=>{if(e.r!=r){r=e.r;out.push(h('h3',{},'Раунд '+r))}out.push(h('p',{},e.t))});
@@ -399,7 +421,7 @@ function render(){
   if(V&&V.phase=='lobby'&&a&&(a.tagName=='TEXTAREA'||a.classList.contains('ed'))){dirty=true;return}
   dirty=false;
   if(V&&V.phase!=lastPh){lastPh=V.phase;if(V.phase=='end')tab='end';else if(V.phase!='vote')tab=''}
-  const tabs=!V?[]:V.phase=='lobby'?(V.host==V.you?[['','Сбор'],['world','Мир'],['deck','Колода'],['rules','Правила']]:[['','Сбор'],['rules','Правила']]):
+  const tabs=!V?[]:V.phase=='lobby'?(V.host==V.you?[['','Сбор'],['world','Мир'],['pick','Выбор'],['deck','Колода'],['rules','Правила']]:[['','Сбор'],['rules','Правила']]):
     [['','Досье'],['world','Мир'],['log','Журнал'],['rules','Правила'],...(V.phase=='end'?[['end','Концовка']]:[])];
   if(!tabs.some(t=>t[0]==tab))tab='';
   $.replaceChildren(h('div',{c:'wrap'},
