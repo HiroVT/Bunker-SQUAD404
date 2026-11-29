@@ -1,0 +1,212 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Бункер</title>
+<link href="https://fonts.googleapis.com/css2?family=Oswald:wght@600&family=PT+Mono&display=swap" rel="stylesheet">
+<script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<style>
+:root{--bg:#cbc7bb;--ink:#1c2b2a;--paper:#eee7d2;--haz:#e0b42c;--rust:#a2402a;--ok:#2f6b4f;--mut:#5d6a67}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 'PT Mono','Courier New',monospace}
+header{position:relative;display:flex;justify-content:space-between;align-items:center;padding:14px 20px 22px;background:var(--ink);color:var(--paper)}
+header::after{content:'';position:absolute;left:0;right:0;bottom:0;height:8px;background:repeating-linear-gradient(-45deg,var(--haz) 0 12px,var(--ink) 12px 24px)}
+h1,h2,h3,.bar,.stamp{font-family:Oswald,'Arial Narrow',sans-serif;font-weight:600}
+h1{font-size:34px;line-height:1;margin:0}
+h2,h3{margin:0 0 6px}
+section{max-width:1100px;margin:0 auto;padding:20px}
+.home{max-width:520px}
+button{font:inherit;background:var(--ink);color:var(--paper);border:0;padding:9px 16px;cursor:pointer}
+button:hover{background:#2e4543}
+:focus-visible{outline:3px solid var(--haz);outline-offset:2px}
+input,textarea{font:inherit;background:var(--paper);border:2px solid var(--ink);padding:8px;width:100%;color:var(--ink)}
+label{display:block;margin:10px 0}
+.row{display:flex;gap:10px}.row>*{flex:1}
+.lobby{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:24px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:18px;margin-top:16px}
+.file{background:var(--paper);border:2px solid var(--ink);padding:14px;position:relative;box-shadow:5px 5px 0 rgba(28,43,42,.35)}
+.file.you{outline:3px solid var(--haz)}
+.file.out>*:not(.stamp){opacity:.45}
+.file h3{font-size:24px;border-bottom:2px solid var(--ink);padding-bottom:4px}
+dl{margin:0}dt{color:var(--mut);font-size:13px;margin-top:8px}dd{margin:0}
+.red{background:var(--ink);color:var(--ink);user-select:none}
+.shut{border-left:3px dashed var(--haz);padding-left:8px}
+.mini{padding:2px 8px;font-size:13px;margin-left:8px}
+.vote{width:100%;margin-top:12px;background:var(--rust)}.vote.on{background:var(--ok)}
+.stamp{position:absolute;right:10px;top:46%;transform:rotate(-12deg);font-size:32px;color:var(--rust);border:4px solid var(--rust);padding:0 10px;background:rgba(238,231,210,.7)}
+.stamp.ok{color:var(--ok);border-color:var(--ok)}
+.bar{display:flex;flex-wrap:wrap;gap:6px 24px;font-size:20px}
+.msg{background:var(--haz);padding:10px 14px;margin:12px 0}
+.err{background:var(--rust);color:#fff;padding:10px 20px;margin:0}
+.off{color:var(--mut)}.hint{color:var(--mut);font-size:14px}
+li{margin:2px 0}
+</style>
+</head>
+<body>
+<div id="app"></div>
+<script>
+const DEF=`Профессия: Врач | Повар | Электрик | Учитель | Программист | Фермер | Юрист | Музыкант
+Био: Женщина, 25 лет | Мужчина, 40 лет | Женщина, 62 года | Мужчина, 19 лет | Мужчина, 33 года | Женщина, 51 год
+Характер: Лидер | Трус | Альтруист | Лжец | Параноик | Оптимист | Конфликтный
+Здоровье: Здоров | Астма | Диабет | Плохое зрение | Аллергия на пыль | Отличная форма
+Хобби: Шахматы | Рыбалка | Вязание | Садоводство | Стендап | Скалолазание
+Багаж: Аптечка | Гитара | Семена растений | Рация | Колода карт | Топор
+Факт: Боится темноты | Знает 4 языка | Бывший военный | Умеет чинить генераторы | Храпит
+Особое: Может обменяться картой | Может раскрыть чужую карту | Отменяет один голос против себя`;
+const ABC='ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+const $=document.getElementById('app');
+let isHost=false,peer,conn,conns={},S=null,V=null,myId='',err='';
+let deckTxt=localStorage.deck||DEF,seatsIn='',nameIn=localStorage.nick||'',codeIn=location.hash.slice(1).toUpperCase();
+
+const h=(t,a={},...k)=>{const e=document.createElement(t);for(const x in a){if(x=='on')for(const y in a.on)e.addEventListener(y,a.on[y]);else if(x=='c')e.className=a[x];else e.setAttribute(x,a[x])}k.flat(Infinity).forEach(c=>c!=null&&e.append(c.nodeType?c:document.createTextNode(c)));return e};
+const shuf=a=>{a=[...a];for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]]}return a};
+const parse=t=>t.split('\n').map(l=>{const i=l.indexOf(':');return i>0?{n:l.slice(0,i).trim(),v:l.slice(i+1).split('|').map(s=>s.trim()).filter(Boolean)}:null}).filter(c=>c&&c.n&&c.v.length);
+
+/* ---------- ведущий ---------- */
+function create(name){
+  isHost=true;
+  const code=[...Array(5)].map(()=>ABC[Math.floor(Math.random()*ABC.length)]).join('');
+  peer=new Peer('bunker-'+code);
+  peer.on('open',id=>{myId=id;S={phase:'lobby',round:1,seats:0,msg:'',hostId:id,code,players:{[id]:{name,cards:[],alive:true,vote:null,on:true}},order:[id]};bc()});
+  peer.on('connection',c=>{c.on('data',d=>hostAct(c.peer,d,c));c.on('close',()=>{const p=S&&S.players[c.peer];if(p){p.on=false;bc()}})});
+  peer.on('error',e=>{if(e.type=='unavailable-id'&&!S){peer.destroy();create(name)}else{err='Ошибка соединения: '+e.type;render()}});
+}
+function hostAct(id,d,c){
+  const p=S.players[id];
+  if(d.t=='join'){
+    const name=String(d.name||'Игрок').slice(0,20);
+    if(!p){
+      const old=S.order.find(o=>o!=S.hostId&&S.players[o].name==name&&!S.players[o].on);
+      if(old){S.players[id]=S.players[old];delete S.players[old];S.order[S.order.indexOf(old)]=id;delete conns[old]}
+      else if(S.phase!='lobby'){c.send({t:'err',m:'Игра уже идёт'});return}
+      else{S.players[id]={name,cards:[],alive:true,vote:null};S.order.push(id)}
+    }
+    S.players[id].on=true;conns[id]=c;return bc();
+  }
+  if(!p)return;
+  if(d.t=='reveal'&&p.alive&&S.phase!='lobby'&&p.cards[d.i])p.cards[d.i].open=true;
+  if(d.t=='vote'&&S.phase=='vote'&&p.alive&&S.players[d.to]&&S.players[d.to].alive&&d.to!=id)p.vote=d.to;
+  if(id==S.hostId){
+    if(d.t=='start'&&S.phase=='lobby'&&S.order.length>1)deal(d.deck,d.seats);
+    if(d.t=='openVote'&&S.phase=='play'){S.phase='vote';S.msg='Голосование: кого выгнать из бункера?';S.order.forEach(o=>S.players[o].vote=null)}
+    if(d.t=='tally'&&S.phase=='vote')tally();
+    if(d.t=='again'&&S.phase=='end'){S.phase='lobby';S.round=1;S.msg='';S.order.forEach(o=>Object.assign(S.players[o],{cards:[],alive:true,vote:null}))}
+  }
+  bc();
+}
+function deal(txt,seats){
+  const cats=parse(txt);if(!cats.length)return;
+  const n=S.order.length;
+  S.order.forEach(o=>S.players[o].cards=[]);
+  cats.forEach(c=>{let pool=[];S.order.forEach(o=>{if(!pool.length)pool=shuf(c.v);S.players[o].cards.push({n:c.n,v:pool.pop(),open:false})})});
+  S.seats=Math.min(Math.max(+seats||Math.floor(n/2),1),n-1);
+  S.phase='play';S.round=1;S.msg='Раунд 1: раскройте по одной карточке и обсудите.';
+}
+function tally(){
+  const c={};
+  S.order.forEach(o=>{const p=S.players[o];if(p.alive&&p.vote)c[p.vote]=(c[p.vote]||0)+1});
+  const m=Math.max(0,...Object.values(c)),top=Object.keys(c).filter(k=>c[k]==m);
+  S.order.forEach(o=>S.players[o].vote=null);
+  if(!m||top.length!=1){S.msg='Ничья или никто не проголосовал. Голосуйте заново.';return}
+  const v=S.players[top[0]];v.alive=false;
+  const left=S.order.filter(o=>S.players[o].alive).length;
+  if(left<=S.seats){S.phase='end';S.msg=v.name+' выгнан. Бункер заполнен, выжившие определены.'}
+  else{S.phase='play';S.round++;S.msg=v.name+' покидает бункер. Раунд '+S.round+'.'}
+}
+function view(id){
+  const end=S.phase=='end';
+  return{phase:S.phase,round:S.round,seats:S.seats,msg:S.msg,code:S.code,host:S.hostId,you:id,
+    players:S.order.map(o=>{const q=S.players[o],show=o==id||!q.alive||end;
+      return{id:o,name:q.name,alive:q.alive,online:q.on!==false,voted:q.vote!=null,mv:o==id?q.vote:null,
+        cards:q.cards.map(c=>({n:c.n,open:c.open,v:show||c.open?c.v:null}))}})};
+}
+function bc(){
+  if(isHost&&S)S.order.forEach(id=>{const v=view(id);if(id==myId)V=v;else if(conns[id]&&conns[id].open)conns[id].send({t:'s',v})});
+  render();
+}
+
+/* ---------- игрок ---------- */
+function join(code,name){
+  peer=new Peer();
+  peer.on('open',id=>{
+    myId=id;conn=peer.connect('bunker-'+code.toUpperCase(),{reliable:true});
+    conn.on('open',()=>conn.send({t:'join',name}));
+    conn.on('data',d=>{if(d.t=='s'){V=d.v;err=''}else if(d.t=='err')err=d.m;render()});
+    conn.on('close',()=>{V=null;err='Связь с ведущим потеряна. Войдите снова с тем же именем.';render()});
+  });
+  peer.on('error',e=>{err=e.type=='peer-unavailable'?'Комната не найдена':'Ошибка соединения: '+e.type;render()});
+  setTimeout(()=>{if(!V&&!err){err='Не удалось подключиться. Попробуйте другую сеть.';render()}},12000);
+}
+const act=d=>isHost?hostAct(myId,d):(conn&&conn.open&&conn.send(d));
+
+/* ---------- интерфейс ---------- */
+function go(f){
+  if(!nameIn.trim()){err='Сначала введите имя';return render()}
+  err='';localStorage.nick=nameIn.trim();f(nameIn.trim());render();
+}
+function home(){
+  return h('section',{c:'home'},
+    h('p',{},'Игра на выживание: у каждого закрытое досье, а мест в бункере хватит не всем.'),
+    h('label',{},'Ваше имя',h('input',{value:nameIn,maxlength:20,on:{input:e=>nameIn=e.target.value}})),
+    h('button',{on:{click:()=>go(create)}},'Создать комнату'),
+    h('h2',{style:'margin-top:28px'},'Войти в комнату'),
+    h('div',{c:'row'},
+      h('input',{value:codeIn,maxlength:5,placeholder:'Код комнаты',on:{input:e=>codeIn=e.target.value}}),
+      h('button',{on:{click:()=>go(n=>join(codeIn.trim(),n))}},'Войти')));
+}
+function lobby(){
+  const me=V.host==V.you,link=location.href.split('#')[0]+'#'+V.code;
+  const ta=h('textarea',{rows:11,spellcheck:'false',on:{input:e=>{deckTxt=e.target.value;localStorage.deck=deckTxt},blur:render}});
+  ta.value=deckTxt;
+  return h('section',{c:'lobby'},
+    h('div',{},
+      h('h2',{},'Игроки ('+V.players.length+')'),
+      h('ul',{},V.players.map(p=>h('li',{c:p.online?'':'off'},p.name+(p.id==V.host?' (ведущий)':'')))),
+      h('p',{c:'hint'},'Ссылка для друзей: ',h('a',{href:link},link)),
+      h('button',{on:{click:()=>navigator.clipboard&&navigator.clipboard.writeText(link)}},'Скопировать ссылку')),
+    me?h('div',{},
+      h('h2',{},'Колода карточек'),
+      h('p',{c:'hint'},'Одна категория на строку: «Название: вариант | вариант | вариант». Меняйте, добавляйте и удаляйте что угодно.'),
+      ta,
+      h('label',{},'Мест в бункере',h('input',{type:'number',min:1,value:seatsIn,placeholder:'по умолчанию половина игроков',on:{input:e=>seatsIn=e.target.value}})),
+      h('button',{on:{click:()=>act({t:'start',deck:deckTxt,seats:seatsIn})}},'Начать игру'),
+      V.players.length<2?h('p',{c:'hint'},'Нужно минимум два игрока.'):'')
+    :h('p',{c:'hint'},'Ждём, пока ведущий начнёт игру…'));
+}
+function dossier(p,mine){
+  const you=p.id==V.you,end=V.phase=='end';
+  const voting=V.phase=='vote'&&mine&&mine.alive&&p.alive&&!you;
+  return h('article',{c:'file'+(p.alive?'':' out')+(you?' you':'')},
+    h('h3',{},p.name+(you?' (вы)':'')+(p.online?'':' · не в сети')),
+    h('dl',{},p.cards.map((c,i)=>[
+      h('dt',{},c.n),
+      h('dd',{c:you&&p.alive&&!c.open&&!end?'shut':''},
+        c.v==null?h('span',{c:'red'},'засекречено'):c.v,
+        you&&p.alive&&!c.open&&!end?h('button',{c:'mini',on:{click:()=>act({t:'reveal',i})}},'Раскрыть'):null)])),
+    voting?h('button',{c:'vote'+(mine.mv==p.id?' on':''),on:{click:()=>act({t:'vote',to:p.id})}},mine.mv==p.id?'Ваш голос':'Голосовать против'):null,
+    !p.alive?h('div',{c:'stamp'},'Выгнан'):end?h('div',{c:'stamp ok'},'Выжил'):null);
+}
+function game(){
+  const me=V.host==V.you,end=V.phase=='end',mine=V.players.find(p=>p.id==V.you);
+  const alive=V.players.filter(p=>p.alive).length,voted=V.players.filter(p=>p.voted).length;
+  const ctl=[];
+  if(me&&V.phase=='play')ctl.push(h('button',{on:{click:()=>act({t:'openVote'})}},'Открыть голосование'));
+  if(me&&V.phase=='vote')ctl.push(h('button',{on:{click:()=>act({t:'tally'})}},'Подвести итоги (проголосовало: '+voted+')'));
+  if(me&&end)ctl.push(h('button',{on:{click:()=>act({t:'again'})}},'Новая игра'));
+  return h('section',{},
+    h('div',{c:'bar'},h('span',{},'Раунд '+V.round),h('span',{},'Мест в бункере: '+V.seats),h('span',{},'В игре: '+alive)),
+    h('p',{c:'msg'},V.msg),h('div',{},ctl),
+    h('div',{c:'grid'},V.players.map(p=>dossier(p,mine))));
+}
+function render(){
+  if(document.activeElement&&document.activeElement.tagName=='TEXTAREA'&&V&&V.phase=='lobby')return;
+  $.replaceChildren(
+    h('header',{},h('h1',{},'Бункер'),V?h('div',{},'Комната ',h('b',{},V.code)):''),
+    err?h('p',{c:'err'},err):'',
+    !V?home():V.phase=='lobby'?lobby():game());
+}
+render();
+</script>
+</body>
+</html>
