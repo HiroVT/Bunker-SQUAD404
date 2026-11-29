@@ -86,6 +86,9 @@ textarea,.rpgui-content textarea{resize:vertical!important;min-height:70px;box-s
 .chips{display:flex;flex-wrap:wrap;gap:6px;margin:4px 0 2px 32px}
 .chip{background:#241a12;color:#d9c08a;border:2px solid #6b5230;padding:2px 12px;font:16px Philosopher,serif;cursor:pointer}
 .chip.on{background:#6b5230;color:#fff2cf;border-color:#f2c55c;box-shadow:0 0 8px rgba(242,197,92,.4)}
+.cc{cursor:pointer;user-select:none}.cc:hover{color:#fff2cf;text-shadow:0 0 10px #f2c55c}
+.eye{background:#241a12;border:2px solid #6b5230;color:#f2c55c;padding:3px 8px;cursor:pointer;display:inline-flex;vertical-align:middle}.eye:hover{border-color:#f2c55c}
+.toast{position:fixed;top:14px;left:50%;transform:translateX(-50%);z-index:300;background:#2f6b4f;color:#fff;border:2px solid #d9c08a;padding:6px 18px;font:18px Philosopher,serif;box-shadow:0 4px 14px #000}
 </style>
 </head>
 <body>
@@ -129,6 +132,7 @@ const dl=(name,obj)=>{const a=h('a',{href:URL.createObjectURL(new Blob([JSON.str
 fetch('presets.json',{cache:'no-store'}).then(r=>r.ok?r.json():{}).then(j=>{repoP=clean(j);render()}).catch(()=>{});
 
 /* ---------- расширения ---------- */
+let showCode=false;
 let opt=JSON.parse(localStorage.opt||'null')||{dm:'one',dp:[],bp:{}},lastRoll=null,AV=[];
 const so=()=>localStorage.opt=JSON.stringify(opt);
 const blocks=t=>String(t||'').split(/^[ \t]*-{3,}[ \t]*$/m).map(s=>s.trim()).filter(Boolean);
@@ -163,6 +167,14 @@ function selUI(){
             return h('button',{c:'chip'+(s?' on':''),type:'button',on:{click:()=>{opt.bp[n]=s?bp.filter(y=>y!=x):[...bp,x];so();render()}}},(s?'✔ ':'')+x)})))}))
   );
 }
+/* код комнаты: скрыт по умолчанию, клик копирует */
+const cp=s=>{try{navigator.clipboard.writeText(s)}catch(e){const x=h('textarea',{style:'position:fixed;opacity:0'},s);document.body.append(x);x.select();try{document.execCommand('copy')}catch(_){}x.remove()}};
+const toast=m=>{const e=h('div',{c:'toast'},m);document.body.append(e);setTimeout(()=>e.remove(),1500)};
+const codeEl=(tag,cls)=>h(tag,{c:(cls||'')+' cc',title:'Нажмите, чтобы скопировать код',on:{click:()=>{cp(V.code);toast('Код комнаты скопирован ✔')}}},showCode?V.code:'•••••');
+const EYE='<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">',
+  EYE1=EYE+'<path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>',
+  EYE0=EYE+'<path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"/><line x1="1" y1="1" x2="23" y2="23"/></svg>';
+const eyeBtn=()=>{const e=h('button',{c:'eye',type:'button',title:showCode?'Скрыть код':'Показать код',on:{click:()=>{showCode=!showCode;render()}}});e.innerHTML=showCode?EYE0:EYE1;return e};
 /* аватары: avatars/01.png … avatars/48.png */
 for(let i=1;i<=48;i++){const id=String(i).padStart(2,'0'),im=new Image();im.onload=()=>{AV.push(id);AV.sort();if(document.querySelector('.avgrid'))openPick()};im.src='avatars/'+id+'.png'}
 const avEl=(a,name,s=48)=>{const L=(name||'?').slice(0,1).toUpperCase(),e=h('span',{c:'av',style:'--s:'+s+'px'});
@@ -294,7 +306,7 @@ function join(code,name){
   peer.on('open',id=>{
     myId=id;conn=peer.connect('bunker-'+code.toUpperCase(),{reliable:true});
     conn.on('open',()=>conn.send({t:'join',name,av:localStorage.av||''}));
-    conn.on('data',d=>{if(d.t=='s'){V=d.v;err=''}else if(d.t=='err')err=d.m;render()});
+    conn.on('data',d=>{if(d.t=='s'){V=d.v;err='';if(location.hash)try{history.replaceState(null,'',location.pathname+location.search)}catch(e){}}else if(d.t=='err')err=d.m;render()});
     conn.on('close',()=>{if(!conn)return;V=null;err='Связь с ведущим потеряна. Войдите снова с тем же именем.';render()});
   });
   peer.on('error',e=>{err=e.type=='peer-unavailable'?'Комната не найдена':'Ошибка соединения: '+e.type;render()});
@@ -304,7 +316,7 @@ const act=d=>isHost?hostAct(myId,d):(conn&&conn.open&&conn.send(d));
 function leave(){
   if(V&&V.phase!='end'&&!confirm('Выйти из комнаты?'))return;
   try{peer&&peer.destroy()}catch(e){}
-  peer=conn=null;conns={};S=V=null;isHost=false;tab='';lastPh='';err='';codeIn='';lastRoll=null;
+  peer=conn=null;conns={};S=V=null;isHost=false;tab='';lastPh='';err='';codeIn='';lastRoll=null;showCode=false;
   try{history.replaceState(null,'',location.pathname+location.search)}catch(e){}
   render();
 }
@@ -375,8 +387,8 @@ function lobby(){
   if(tab=='cfg'&&me)return cfgTab();
   if(tab=='pick'&&me)return P(h('h2',{},'Выбор катастрофы и бункера'),selUI());
   const cb=B('Скопировать',()=>{navigator.clipboard&&navigator.clipboard.writeText(link);cb.firstChild.textContent='Скопировано ✔';setTimeout(()=>cb.firstChild.textContent='Скопировать',1800)});
-  return P(h('div',{c:'plaque'},h('div',{c:'hint'},'Код комнаты'),h('div',{c:'big code'},V.code)),
-    h('div',{c:'row'},h('input',{value:link,readonly:'',style:'flex:1;width:auto',on:{focus:e=>e.target.select()}}),cb),
+  return P(h('div',{c:'plaque'},h('div',{c:'hint'},'Код комнаты (нажмите на код, чтобы скопировать)'),h('div',{c:'row',style:'justify-content:center;flex-wrap:nowrap'},codeEl('div','big code'),eyeBtn())),
+    h('div',{c:'row'},h('input',{value:showCode?link:link.split('#')[0]+'#•••••',readonly:'',style:'flex:1;width:auto',on:{focus:e=>e.target.select()}}),cb),
     h('div',{c:'cols',style:'margin-top:14px'},
     h('div',{},h('h2',{},'Дружина ('+V.players.length+')'),
       V.players.map(p=>h('div',{c:'seat'+(p.online?'':' off')},avEl(p.av,p.name,40),h('span',{},p.name),p.id==V.host?h('span',{c:'badge'},'♛ ведущий'):null)),
@@ -445,7 +457,7 @@ function render(){
     [['','Досье'],['world','Мир'],['log','Журнал'],['rules','Правила'],...(V.phase=='end'?[['end','Концовка']]:[])];
   if(!tabs.some(t=>t[0]==tab))tab='';
   $.replaceChildren(h('div',{c:'wrap'},
-    h('header',{},h('h1',{style:'font-size:44px'},'Бункер'),V?h('div',{c:'row'},h('span',{},'Комната ',h('b',{},V.code)),h('button',{c:'tab',on:{click:leave}},'Выйти')):''),
+    h('header',{},h('h1',{style:'font-size:44px'},'Бункер'),V?h('div',{c:'row'},h('span',{style:'display:inline-flex;align-items:center;gap:8px'},'Комната ',codeEl('b'),eyeBtn()),h('button',{c:'tab',on:{click:leave}},'Выйти')):''),
     err?h('p',{c:'err'},err):'',
     tabs.length?h('div',{c:'tabs'},tabs.map(t=>h('button',{c:'tab'+(tab==t[0]?' on':''),on:{click:()=>{tab=t[0];render()}}},t[1]))):'',
     !V?home():V.phase=='lobby'?lobby():game()),miniMe());
