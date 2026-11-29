@@ -41,6 +41,11 @@ dt{color:#c9a96a;font-size:15px;margin-top:8px}dd{margin:0}
 .err{background:#8e2f21;padding:8px 16px;margin:8px 0}
 .hint{color:#c9a96a;font-size:16px}
 .rpgui-container{position:relative;margin-bottom:14px}
+.plaque{text-align:center;border:3px double #f2c55c;padding:8px;margin-bottom:12px;background:rgba(0,0,0,.35)}
+.code{font-size:56px;letter-spacing:.3em;margin:0}
+.seat{display:flex;align-items:center;gap:12px;padding:8px 12px;border:2px solid #6b5230;background:rgba(0,0,0,.3);margin:8px 0}
+.seat.off{opacity:.5}.seat.empty{border-style:dashed;color:#c9a96a}
+.sig{width:38px;height:38px;border-radius:50%;background:#6b5230;color:#fff2cf;display:grid;place-items:center;font-family:Underdog,serif}
 </style>
 </head>
 <body>
@@ -52,7 +57,8 @@ disaster:`Серая Пелена.
 bunker:`Цитадель Каз-Бардум.
 Заброшенная гномья твердыня под горой Грозовой Шпиль. Врата из чёрной стали держатся на трёх засовах, внутри сухо и тепло от подземных горнов. В кладовых зерна, солонины и вина хватит лишь на малую дружину. В оружейной немного клинков, есть святилище с чистым родником и библиотека рунных свитков. Мест в цитадели мало, а врата можно открыть лишь однажды.`,
 ending:`Сто зим спустя Пелена рассеялась, и врата Каз-Бардума отворились. Выжившие вышли под солнце и увидели мёртвые земли, которым предстояло возродиться. Из их рода вышли новые короли, мастера и маги, а об изгнанных у врат сложили песни, и не всегда добрые.`,
-deck:`Ремесло: Кузнец | Травница | Лучник | Бард | Алхимик | Каменщик | Пекарь | Монах-писарь
+deck:`@опыт: Новичок | Подмастерье | Опытный | Мастер | Легенда ремесла
+Ремесло+: Кузнец | Травница | Лучник | Бард | Алхимик | Каменщик | Пекарь | Монах-писарь
 Облик: Женщина, 24 года | Мужчина, 41 год | Старуха, 68 лет | Юноша, 17 лет | Мужчина, 55 лет | Женщина, 33 года
 Нрав: Отважный | Трусливый | Лживый | Благородный | Вспыльчивый | Мудрый | Жадный
 Здоровье: Крепок как дуб | Хромает | Кашляет кровью | Слепнет на один глаз | Мучается лихорадкой | Невероятно вынослив
@@ -62,14 +68,19 @@ deck:`Ремесло: Кузнец | Травница | Лучник | Бард 
 Дар: Лечит прикосновением | Призывает дождь | Видит ложь | Укрощает зверей | Заговаривает оружие | Поднимает дух отряда`};
 const ABC='ABCDEFGHJKLMNPQRSTUVWXYZ23456789',$=document.getElementById('app');
 let isHost=false,peer,conn,conns={},S=null,V=null,myId='',err='',tab='',dirty=false,lastPh='';
-let cfg=JSON.parse(localStorage.cfg||'null')||{...PREGEN},presets=JSON.parse(localStorage.presets||'{}');
+let cfg=JSON.parse(localStorage.cfg||'null')||{...PREGEN},presets=JSON.parse(localStorage.presets||'{}'),repoP={};
+if(cfg.name==PREGEN.name)cfg={...PREGEN};
 let nameIn=localStorage.nick||'',codeIn=location.hash.slice(1).toUpperCase();
-const sv=()=>localStorage.cfg=JSON.stringify(cfg),allP=()=>({[PREGEN.name]:PREGEN,...presets});
+const sv=()=>localStorage.cfg=JSON.stringify(cfg),allP=()=>({[PREGEN.name]:PREGEN,...repoP,...presets});
 const h=(t,a={},...k)=>{const e=document.createElement(t);for(const x in a){if(x=='on')for(const y in a.on)e.addEventListener(y,a.on[y]);else if(x=='c')e.className=a[x];else e.setAttribute(x,a[x])}k.flat(Infinity).forEach(c=>c!=null&&c!==false&&e.append(c.nodeType?c:document.createTextNode(c)));return e};
 const B=(t,f,o={})=>h('button',{c:'rpgui-button'+(o.g?' golden':''),type:'button',...(o.d?{disabled:''}:{}),on:{click:f}},h('p',{},t));
 const shuf=a=>{a=[...a];for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]]}return a};
 const parse=t=>t.split('\n').map(l=>{const i=l.indexOf(':');return i>0?{n:l.slice(0,i).trim(),v:l.slice(i+1).split('|').map(s=>s.trim()).filter(Boolean)}:null}).filter(c=>c&&c.n&&c.v.length);
 const d6=()=>1+Math.floor(Math.random()*6);
+const clean=j=>{const o={},add=p=>{if(p&&typeof p.deck=='string'&&p.name)o[String(p.name).slice(0,40)]=Object.fromEntries(['name','disaster','bunker','ending','deck','seats'].map(k=>[k,String(p[k]||'').slice(0,4000)]))};
+  if(j&&j.deck)add(j);else if(j&&typeof j=='object')Object.entries(j).forEach(([k,p])=>add(p&&{...p,name:p.name||k}));return o};
+const dl=(name,obj)=>{const a=h('a',{href:URL.createObjectURL(new Blob([JSON.stringify(obj,null,1)],{type:'application/json'})),download:name});document.body.append(a);a.click();a.remove()};
+fetch('presets.json',{cache:'no-store'}).then(r=>r.ok?r.json():{}).then(j=>{repoP=clean(j);render()}).catch(()=>{});
 
 /* ---------- ведущий ---------- */
 const L=t=>{S.log.push({r:S.round,t});if(S.log.length>150)S.log.shift()};
@@ -98,20 +109,26 @@ function hostAct(id,d,c){
   const k=d.i!=null&&p.cards[d.i];
   if(d.t=='reveal'&&S.phase=='play'&&p.alive&&cur()==id&&k&&!k.open){k.open=true;p.acted=true;L(p.name+' открывает: '+k.n+' — '+k.v)}
   if(d.t=='vote'&&S.phase=='vote'&&p.alive&&S.players[d.to]&&S.players[d.to].alive&&d.to!=id)p.vote=d.to;
+  if(d.t=='skip'&&S.phase=='play'&&cur()&&(id==cur()||id==S.hostId))skip();
   if(id==S.hostId){
     if(d.t=='start'&&S.phase=='lobby'&&S.order.length>1)deal(d.cfg);
-    if(d.t=='skip'&&S.phase=='play'&&cur()){const q=S.players[cur()];q.acted=true;L(q.name+' пропускает ход')}
     if(d.t=='endRound'&&S.phase=='play'&&!cur()){S.phase='vote';S.order.forEach(o=>S.players[o].vote=null);L('Раунд '+S.round+' завершён. Голосование.')}
     if(d.t=='tally'&&S.phase=='vote')tally();
     if(d.t=='again'&&S.phase=='end'){S.phase='lobby';S.round=1;S.msg='';S.log=[];S.order.forEach(o=>Object.assign(S.players[o],{cards:[],alive:true,vote:null,acted:false}))}
   }
   bc();
 }
+function skip(){
+  const q=S.players[cur()],un=q.cards.filter(c=>!c.open),k=un[Math.floor(Math.random()*un.length)];
+  q.acted=true;
+  if(k){k.open=true;L(q.name+' пропускает ход, и ему случайно раскрывается: '+k.n+' — '+k.v)}else L(q.name+' пропускает ход');
+}
 function deal(g){
   const cats=parse(g.deck||'');if(!cats.length)return;
   const n=S.order.length;
   S.order.forEach(o=>Object.assign(S.players[o],{cards:[],alive:true,vote:null,acted:false}));
-  cats.forEach(c=>{let pool=[];S.order.forEach(o=>{if(!pool.length)pool=shuf(c.v);S.players[o].cards.push({n:c.n,v:pool.pop(),open:false})})});
+  const lv=(cats.find(c=>c.n=='@опыт')||{v:['Новичок','Подмастерье','Опытный','Мастер','Легенда']}).v;
+  cats.filter(c=>c.n[0]!='@').forEach(c=>{const x=c.n.slice(-1)=='+',nm=x?c.n.slice(0,-1):c.n;let pool=[];S.order.forEach(o=>{if(!pool.length)pool=shuf(c.v);S.players[o].cards.push({n:nm,v:pool.pop()+(x?' ('+lv[Math.floor(Math.random()*lv.length)].toLowerCase()+')':''),open:false})})});
   S.seats=Math.min(Math.max(+g.seats||Math.floor(n/2),1),n-1);S.total=n-S.seats;
   ['disaster','bunker','ending'].forEach(k=>S[k]=String(g[k]||'').slice(0,2500));
   S.phase='play';S.round=1;S.msg='';S.log=[];L('Игра началась. Мест в бункере: '+S.seats+'.');
@@ -151,15 +168,31 @@ function join(code,name){
     myId=id;conn=peer.connect('bunker-'+code.toUpperCase(),{reliable:true});
     conn.on('open',()=>conn.send({t:'join',name}));
     conn.on('data',d=>{if(d.t=='s'){V=d.v;err=''}else if(d.t=='err')err=d.m;render()});
-    conn.on('close',()=>{V=null;err='Связь с ведущим потеряна. Войдите снова с тем же именем.';render()});
+    conn.on('close',()=>{if(!conn)return;V=null;err='Связь с ведущим потеряна. Войдите снова с тем же именем.';render()});
   });
   peer.on('error',e=>{err=e.type=='peer-unavailable'?'Комната не найдена':'Ошибка соединения: '+e.type;render()});
   setTimeout(()=>{if(!V&&!err){err='Не удалось подключиться. Попробуйте другую сеть.';render()}},12000);
 }
 const act=d=>isHost?hostAct(myId,d):(conn&&conn.open&&conn.send(d));
+function leave(){
+  if(V&&V.phase!='end'&&!confirm('Выйти из комнаты?'))return;
+  try{peer&&peer.destroy()}catch(e){}
+  peer=conn=null;conns={};S=V=null;isHost=false;tab='';lastPh='';err='';codeIn='';
+  try{history.replaceState(null,'',location.pathname+location.search)}catch(e){}
+  render();
+}
 
 /* ---------- интерфейс ---------- */
 const P=(...k)=>h('div',{c:'rpgui-container framed-golden'},...k);
+const RULES=[
+['Замысел','Мир гибнет, и лишь в подземной твердыне есть место для немногих. Каждый получает закрытое досье: ремесло и опыт, облик, нрав, здоровье, увлечение, поклажу, тайну и дар. Убедите остальных, что именно вы нужны тем, кто выживет.'],
+['Ход раунда','Игроки ходят по очереди. В свой ход вы раскрываете одну особенность из своего досье, и только одну за раунд. Раскрытое видят все, и оно считается правдой. О закрытых особенностях можно говорить что угодно, даже лгать.'],
+['Пропуск хода','Если игрок пропускает ход (сам или по воле ведущего), ему случайно раскрывается одна из закрытых карточек.'],
+['Совет дружины','Пока идёт раунд, спорьте, хвалите себя и обвиняйте других. Когда все походили, ведущий закрывает раунд, и начинается голосование.'],
+['Голосование','Каждый, кто ещё в игре, отдаёт голос против одного из других игроков, за себя голосовать нельзя. Кто набрал больше всех голосов, изгнан из бункера, а его досье раскрыто целиком.'],
+['Ничья','Если голосов поровну, кубик d6 бросают только те, у кого их поровну. Кому выпало больше, тот изгнан. При равенстве бросок повторяют.'],
+['Конец игры','Раундов столько, сколько нужно изгнать игроков: все игроки минус места в бункере. Когда в бункере остаётся ровно столько людей, сколько мест, врата закрываются. Выжившие побеждают, а ведущий зачитывает концовку.']];
+const rules=()=>P(h('h2',{},'Свод правил'),RULES.map(r=>[h('h3',{},r[0]),h('p',{c:'txt'},r[1])]));
 const lazy=()=>setTimeout(()=>dirty&&render(),400);
 function go(f){
   if(!nameIn.trim()){err='Сначала введите имя';return render()}
@@ -178,24 +211,30 @@ const T=(k,rows,label)=>h('label',{},label,h('textarea',{rows,on:{input:e=>{cfg[
 function pbar(){
   const A=allP(),sel=h('select',{on:{change:e=>{cfg={...A[e.target.value]};sv();render()}}},Object.keys(A).map(k=>h('option',{value:k},k)));
   sel.value=cfg.name in A?cfg.name:'';
-  return h('div',{c:'pbar'},sel,
+  const fi=h('input',{type:'file',accept:'.json',style:'display:none',on:{change:async e=>{try{Object.assign(presets,clean(JSON.parse(await e.target.files[0].text())));localStorage.presets=JSON.stringify(presets);render()}catch(x){alert('Не удалось прочитать файл')}}}});
+  return h('div',{},h('div',{c:'pbar'},sel,
     h('input',{c:'ed',value:cfg.name,maxlength:40,placeholder:'Название пресета',on:{input:e=>{cfg.name=e.target.value;sv()},blur:lazy}}),
     B('Сохранить',()=>{if(!cfg.name.trim()||cfg.name==PREGEN.name){alert('Придумайте своё название пресета');return}presets[cfg.name]={...cfg};localStorage.presets=JSON.stringify(presets);render()}),
-    B('Удалить',()=>{if(presets[cfg.name]){delete presets[cfg.name];localStorage.presets=JSON.stringify(presets);cfg={...PREGEN};sv();render()}}));
+    B('Удалить',()=>{if(presets[cfg.name]){delete presets[cfg.name];localStorage.presets=JSON.stringify(presets);cfg={...PREGEN};sv();render()}else if(repoP[cfg.name])alert('Этот пресет лежит в репозитории: удалите его из presets.json на GitHub')}),
+    B('Скачать все',()=>dl('presets.json',{...repoP,...presets})),B('Из файла',()=>fi.click()),fi),
+    h('p',{c:'hint'},'Чтобы пресеты были на любом устройстве: сохраните их, нажмите «Скачать все» и загрузите presets.json в репозиторий рядом с index.html.'));
 }
 function lobby(){
   const me=V.host==V.you,link=location.href.split('#')[0]+'#'+V.code;
+  if(tab=='rules')return rules();
   if(tab=='world'&&me)return P(h('h2',{},'Мир игры'),pbar(),
     h('p',{c:'hint'},'Тексты увидят все игроки. Концовка откроется в конце игры.'),
     T('disaster',6,'Описание катастрофы'),T('bunker',6,'Описание бункера'),T('ending',5,'Описание концовки'));
   if(tab=='deck'&&me)return P(h('h2',{},'Колода карточек'),pbar(),
-    h('p',{c:'hint'},'Одна категория на строку: «Название: вариант | вариант | вариант». Меняйте, добавляйте и удаляйте что угодно.'),
+    h('p',{c:'hint'},'Одна категория на строку: «Название: вариант | вариант | вариант». Плюс у названия («Ремесло+») добавляет каждому варианту уровень опыта, а строка «@опыт: ...» задаёт сами уровни. Меняйте и добавляйте что угодно.'),
     T('deck',14,''));
-  return P(h('div',{c:'cols'},
-    h('div',{},h('h2',{},'Игроки ('+V.players.length+')'),
-      h('ul',{},V.players.map(p=>h('li',{c:p.online?'':'hint'},p.name+(p.id==V.host?' (ведущий)':'')))),
-      h('p',{c:'hint'},'Ссылка для друзей: ',h('a',{href:link},link)),
-      B('Скопировать ссылку',()=>navigator.clipboard&&navigator.clipboard.writeText(link))),
+  const cb=B('Скопировать',()=>{navigator.clipboard&&navigator.clipboard.writeText(link);cb.firstChild.textContent='Скопировано ✔';setTimeout(()=>cb.firstChild.textContent='Скопировать',1800)});
+  return P(h('div',{c:'plaque'},h('div',{c:'hint'},'Код комнаты'),h('div',{c:'big code'},V.code)),
+    h('div',{c:'row'},h('input',{value:link,readonly:'',style:'flex:1;width:auto',on:{focus:e=>e.target.select()}}),cb),
+    h('div',{c:'cols',style:'margin-top:14px'},
+    h('div',{},h('h2',{},'Дружина ('+V.players.length+')'),
+      V.players.map(p=>h('div',{c:'seat'+(p.online?'':' off')},h('span',{c:'sig'},p.name.slice(0,1).toUpperCase()),h('span',{},p.name),p.id==V.host?h('span',{c:'badge'},'♛ ведущий'):null)),
+      V.players.length<2?h('div',{c:'seat empty'},'Ждём путников…'):null),
     me?h('div',{},h('h2',{},'Подготовка'),
       h('p',{c:'hint'},'Пресет «'+cfg.name+'». Мир и колоду меняйте на соседних страницах.'),
       h('label',{},'Мест в бункере',h('input',{c:'ed',type:'number',min:1,value:cfg.seats||'',placeholder:'по умолчанию половина игроков',on:{input:e=>{cfg.seats=e.target.value;sv()},blur:lazy}})),
@@ -221,10 +260,11 @@ function game(){
   const me=V.host==V.you,mine=V.players.find(p=>p.id==V.you),end=V.phase=='end';
   const pending=V.players.filter(p=>p.alive&&!p.acted).length,voted=V.players.filter(p=>p.voted).length;
   const cp=V.players.find(p=>p.id==V.cur);
+  if(tab=='rules')return rules();
   if(tab=='world')return P(h('h2',{},'Катастрофа'),h('p',{c:'txt'},V.disaster||'—'),h('hr',{c:'golden'}),h('h2',{},'Бункер'),h('p',{c:'txt'},V.bunker||'—'));
   if(tab=='end')return P(h('h2',{},'Концовка'),h('p',{c:'txt'},V.ending||'—'),h('hr',{c:'golden'}),
     h('h3',{},'Выжившие'),h('ul',{},V.players.filter(p=>p.alive).map(p=>h('li',{},p.name+' — '+p.cards.map(c=>c.v).join(', ')))),
-    me?B('Новая игра',()=>act({t:'again'}),{g:1}):null);
+    me?B('Новая игра',()=>act({t:'again'}),{g:1}):null,B('В главное меню',leave));
   if(tab=='log'){
     const out=[];let r=0;
     V.log.forEach(e=>{if(e.r!=r){r=e.r;out.push(h('h3',{},'Раунд '+r))}out.push(h('p',{},e.t))});
@@ -233,8 +273,9 @@ function game(){
   const ctl=[];
   if(me&&V.phase=='play'){
     ctl.push(B(pending?'Завершить раунд (ещё не ходили: '+pending+')':'Завершить раунд',()=>act({t:'endRound'}),{g:1,d:!!pending}));
-    if(cp)ctl.push(B('Пропустить ход: '+cp.name,()=>act({t:'skip'})));
+    if(cp&&cp.id!=V.you)ctl.push(B('Пропустить ход: '+cp.name+' (случайная карточка)',()=>act({t:'skip'})));
   }
+  if(V.phase=='play'&&cp&&cp.id==V.you)ctl.push(B('Пропустить ход (откроется случайная карточка)',()=>act({t:'skip'})));
   if(me&&V.phase=='vote')ctl.push(B('Подвести итоги (проголосовало: '+voted+')',()=>act({t:'tally'}),{g:1}));
   return h('div',{},
     P(h('div',{c:'row'},
@@ -250,11 +291,11 @@ function render(){
   if(V&&V.phase=='lobby'&&a&&(a.tagName=='TEXTAREA'||a.classList.contains('ed'))){dirty=true;return}
   dirty=false;
   if(V&&V.phase!=lastPh){lastPh=V.phase;if(V.phase=='end')tab='end';else if(V.phase!='vote')tab=''}
-  const tabs=!V?[]:V.phase=='lobby'?(V.host==V.you?[['','Сбор'],['world','Мир'],['deck','Колода']]:[]):
-    [['','Досье'],['world','Мир'],['log','Журнал'],...(V.phase=='end'?[['end','Концовка']]:[])];
+  const tabs=!V?[]:V.phase=='lobby'?(V.host==V.you?[['','Сбор'],['world','Мир'],['deck','Колода'],['rules','Правила']]:[['','Сбор'],['rules','Правила']]):
+    [['','Досье'],['world','Мир'],['log','Журнал'],['rules','Правила'],...(V.phase=='end'?[['end','Концовка']]:[])];
   if(!tabs.some(t=>t[0]==tab))tab='';
   $.replaceChildren(h('div',{c:'wrap'},
-    h('header',{},h('h1',{style:'font-size:44px'},'Бункер'),V?h('div',{},'Комната ',h('b',{},V.code)):''),
+    h('header',{},h('h1',{style:'font-size:44px'},'Бункер'),V?h('div',{c:'row'},h('span',{},'Комната ',h('b',{},V.code)),h('button',{c:'tab',on:{click:leave}},'Выйти')):''),
     err?h('p',{c:'err'},err):'',
     tabs.length?h('div',{c:'tabs'},tabs.map(t=>h('button',{c:'tab'+(tab==t[0]?' on':''),on:{click:()=>{tab=t[0];render()}}},t[1]))):'',
     !V?home():V.phase=='lobby'?lobby():game()));
