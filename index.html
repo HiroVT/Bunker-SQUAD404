@@ -142,7 +142,8 @@ const dl=(name,obj)=>{const a=h('a',{href:URL.createObjectURL(new Blob([JSON.str
 fetch('presets.json',{cache:'no-store'}).then(r=>r.ok?r.json():{}).then(j=>{repoP=clean(j);render()}).catch(()=>{});
 
 /* ---------- расширения ---------- */
-let showCode=false;
+let showCode=false,hb,wd,lastMsg=0,lostAt=0,reconn=false;
+const tok=sessionStorage.tok||(sessionStorage.tok=Math.random().toString(36).slice(2)+Date.now().toString(36));
 let opt=JSON.parse(localStorage.opt||'null')||{dm:'one',dp:[],bp:{}},lastRoll=null,AV=[];
 const so=()=>localStorage.opt=JSON.stringify(opt);
 const blocks=t=>String(t||'').split(/^[ \t]*-{3,}[ \t]*$/m).map(s=>s.trim()).filter(Boolean);
@@ -251,6 +252,16 @@ function playRoll(r){
   step();
 }
 
+function admTab(){
+  return P(h('h2',{},'Игроки'),
+    h('p',{c:'hint'},'Роль ведущего можно передать любому игроку, который сейчас в сети. Создатель комнаты должен оставаться на странице: игра идёт на его устройстве. Выгнанный игрок не сможет войти снова.'),
+    V.players.filter(p=>p.id!=V.you).map(p=>h('div',{c:'qrow'},
+      h('div',{c:'row',style:'gap:10px;flex-wrap:nowrap'},avEl(p.av,p.name,40),h('span',{},p.name+(p.online?'':' (нет связи)')),p.id==V.srv?h('span',{c:'badge'},'создатель комнаты'):null),
+      h('div',{c:'row',style:'gap:8px'},
+        B('Сделать ведущим',()=>{if(confirm('Передать роль ведущего игроку «'+p.name+'»? Вы станете обычным игроком.'))act({t:'give',to:p.id})},{d:!p.online}),
+        p.id==V.srv?null:B('Выгнать',()=>{if(confirm('Выгнать «'+p.name+'» из комнаты?'))act({t:'kick',to:p.id})})))),
+    V.players.length<2?h('p',{c:'hint'},'Других игроков пока нет.'):null);
+}
 /* ---------- ведущий ---------- */
 const L=t=>{S.log.push({r:S.round,t});if(S.log.length>150)S.log.shift()};
 const cur=()=>S.order.find(o=>S.players[o].alive&&!S.players[o].acted);
@@ -258,22 +269,29 @@ function create(name){
   isHost=true;
   const code=[...Array(5)].map(()=>ABC[Math.floor(Math.random()*ABC.length)]).join('');
   peer=new Peer('bunker-'+code);
-  peer.on('open',id=>{myId=id;S={phase:'lobby',round:1,total:0,seats:0,msg:'',log:[],disaster:'',bunker:'',ending:'',hostId:id,code,players:{[id]:{name,cards:[],alive:true,vote:null,acted:false,on:true,av:localStorage.av||''}},order:[id],rs:0,roll:null,secretId:null,secret:''};bc()});
-  peer.on('connection',c=>{c.on('data',d=>hostAct(c.peer,d,c));c.on('close',()=>{const p=S&&S.players[c.peer];if(p){p.on=false;bc()}})});
+  peer.on('open',id=>{myId=id;S={phase:'lobby',round:1,total:0,seats:0,msg:'',log:[],disaster:'',bunker:'',ending:'',hostId:id,code,players:{[id]:{name,cards:[],alive:true,vote:null,acted:false,on:true,av:localStorage.av||''}},order:[id],srvId:id,ban:[],rs:0,roll:null,secretId:null,secret:''};bc()});
+  peer.on('connection',c=>{c.on('data',d=>hostAct(c.peer,d,c));c.on('close',()=>{const p=S&&S.players[c.peer];if(p&&p.on!==false&&conns[c.peer]===c){off(p);bc()}})});
+  clearInterval(wd);wd=setInterval(watch,3000);
   peer.on('error',e=>{if(e.type=='unavailable-id'&&!S){peer.destroy();create(name)}else{err='Ошибка соединения: '+e.type;render()}});
 }
 function hostAct(id,d,c){
   const p=S.players[id];
+  if(p)p.seen=Date.now();
+  if(d.t=='ping'){if(!p)return c&&c.send({t:'gone'});c.send({t:'pong'});if(p.on===false){p.on=true;conns[id]=c;bc()}return}
   if(d.t=='join'){
-    const name=String(d.name||'Игрок').slice(0,20);
+    const name=String(d.name||'Игрок').slice(0,20),tk=String(d.tok||'').slice(0,40);
+    if(tk&&(S.ban||[]).includes(tk)){c.send({t:'err',m:'Ведущий исключил вас из этой комнаты.'});return}
     if(!p){
-      const old=S.order.find(o=>o!=S.hostId&&S.players[o].name==name&&!S.players[o].on);
-      if(old){S.players[id]=S.players[old];delete S.players[old];S.order[S.order.indexOf(old)]=id;delete conns[old];if(S.secretId==old)S.secretId=id;S.order.forEach(o=>{if(S.players[o].vote==old)S.players[o].vote=id})}
-      else if(S.phase!='lobby'){c.send({t:'err',m:'Игра уже идёт'});return}
+      const find=f=>S.order.find(o=>o!=myId&&f(S.players[o]));
+      const old=(tk&&find(q=>q.tok==tk))||find(q=>q.name==name&&q.on===false);
+      if(old){const oc=conns[old];S.players[id]=S.players[old];delete S.players[old];S.order[S.order.indexOf(old)]=id;delete conns[old];try{oc&&oc.close()}catch(e){}
+        if(S.secretId==old)S.secretId=id;if(S.hostId==old)S.hostId=id;S.order.forEach(o=>{if(S.players[o].vote==old)S.players[o].vote=id})}
+      else if(S.phase!='lobby'){c.send({t:'err',m:find(q=>q.name==name)?'Игрок с таким именем ещё числится в сети. Подождите около 15 секунд и войдите снова.':'Игра уже идёт'});return}
       else{S.players[id]={name,cards:[],alive:true,vote:null,acted:false};S.order.push(id)}
     }
-    if(/^\d{2}$/.test(d.av))S.players[id].av=d.av;
-    S.players[id].on=true;conns[id]=c;return bc();
+    const q=S.players[id];if(tk)q.tok=tk;q.seen=Date.now();
+    if(/^\d{2}$/.test(d.av))q.av=d.av;
+    q.on=true;conns[id]=c;return bc();
   }
   if(!p)return;
   if(d.t=='av')p.av=/^\d{2}$/.test(String(d.a))?String(d.a):'';
@@ -287,9 +305,30 @@ function hostAct(id,d,c){
     if(d.t=='tally'&&S.phase=='vote')tally();
     if(d.t=='chk'&&S.phase=='check'&&CHK[d.i]&&typeof d.v=='boolean')S.check[d.i]=d.v;
     if(d.t=='finish'&&S.phase=='check'&&S.check.every(v=>v!=null))finish();
+    if(d.t=='kick'&&d.to!=myId&&d.to!=id&&S.players[d.to])kick(d.to);
+    if(d.t=='give'&&d.to!=id&&S.players[d.to]&&S.players[d.to].on!==false){S.hostId=d.to;L(S.players[d.to].name+' теперь ведущий.')}
     if(d.t=='again'&&S.phase=='end'){S.phase='lobby';S.round=1;S.msg='';S.log=[];S.order.forEach(o=>Object.assign(S.players[o],{cards:[],alive:true,vote:null,acted:false}))}
   }
   bc();
+}
+const off=q=>{q.on=false;q.offAt=Date.now()};
+function rmPlayer(id){
+  if(!S.players[id])return;delete conns[id];S.order=S.order.filter(o=>o!=id);delete S.players[id];
+  S.order.forEach(o=>{if(S.players[o].vote==id)S.players[o].vote=null});
+  if(S.secretId==id){const al=S.order.filter(o=>S.players[o].alive);S.secretId=S.secret&&al.length?al[Math.floor(Math.random()*al.length)]:null}
+  if((S.phase=='play'||S.phase=='vote')&&S.order.filter(o=>S.players[o].alive).length<=S.seats){S.phase='check';S.msg='Врата захлопнулись. Бункер заполнен.';L('Бункер заполнен. Начинается оценка судьбы выживших.')}
+}
+function kick(id){
+  const q=S.players[id],c=conns[id];if(!q)return;if(q.tok)(S.ban=S.ban||[]).push(q.tok);L(q.name+' исключён ведущим.');
+  try{c&&c.send({t:'kick'});setTimeout(()=>{try{c.close()}catch(e){}},400)}catch(e){}
+  rmPlayer(id);
+}
+function watch(){
+  if(!S)return;let ch=0;const now=Date.now();
+  S.order.slice().forEach(o=>{const q=S.players[o];if(!q||o==myId)return;
+    if(q.on!==false&&now-(q.seen||0)>15000){off(q);ch=1}
+    if(S.phase=='lobby'&&q.on===false&&now-(q.offAt||0)>60000){rmPlayer(o);ch=1}});
+  if(ch)bc();
 }
 function skip(){
   const q=S.players[cur()],un=q.cards.filter(c=>!c.open),k=un[Math.floor(Math.random()*un.length)];
@@ -329,7 +368,7 @@ function finish(){const sc=score(S.check),k=sc>=3?'good':sc<=-3?'bad':'neutral';
   L('Свиток судьбы подведён: очки '+sc+'. '+ENDN[k].replace(/✦/g,'').trim()+'.')}
 function view(id){
   const end=S.phase=='end';
-  return{phase:S.phase,round:S.round,total:S.total,seats:S.seats,msg:S.msg,code:S.code,host:S.hostId,you:id,cur:S.phase=='play'?cur():null,
+  return{phase:S.phase,round:S.round,total:S.total,seats:S.seats,msg:S.msg,code:S.code,host:S.hostId,srv:S.srvId,you:id,cur:S.phase=='play'?cur():null,
     log:S.log,disaster:S.disaster,dImg:S.dImg,bunker:S.bunker,bImg:S.bImg,ending:end?S.ending:'',eImg:end?S.eImg:'',roll:S.roll,chk:S.check||[],endKey:end?S.endKey:'',
     sec:(id==S.secretId||end||S.phase=='check')?S.secret:'',secMe:id==S.secretId&&!!S.secret,secName:(end||S.phase=='check')&&S.secretId&&S.secret?(S.players[S.secretId]||{}).name||'':'',
     players:S.order.map(o=>{const q=S.players[o],show=o==id||!q.alive||end||S.phase=='check';
@@ -342,20 +381,39 @@ function bc(){
 }
 
 /* ---------- игрок ---------- */
+function quit(m){
+  clearInterval(hb);const x=peer;peer=conn=null;try{x&&x.destroy()}catch(e){}
+  V=null;reconn=false;lostAt=0;sessionStorage.removeItem('room');err=m||'';tab='';lastPh='';lastRoll=null;render();
+}
 function join(code,name){
-  peer=new Peer();
-  peer.on('open',id=>{
-    myId=id;conn=peer.connect('bunker-'+code.toUpperCase(),{reliable:true});
-    conn.on('open',()=>conn.send({t:'join',name,av:localStorage.av||''}));
-    conn.on('data',d=>{if(d.t=='s'){V=d.v;err='';if(location.hash)try{history.replaceState(null,'',location.pathname+location.search)}catch(e){}}else if(d.t=='err')err=d.m;render()});
-    conn.on('close',()=>{if(!conn)return;V=null;err='Связь с ведущим потеряна. Войдите снова с тем же именем.';render()});
+  code=code.toUpperCase();sessionStorage.room=JSON.stringify({code,name});
+  clearInterval(hb);const old=peer,pr=peer=new Peer();try{old&&old.destroy()}catch(e){}
+  let dead=false;
+  const lost=why=>{
+    if(dead||peer!==pr)return;dead=true;clearInterval(hb);try{pr.destroy()}catch(e){}
+    if(V){if(!lostAt)lostAt=Date.now();if(Date.now()-lostAt<90000){reconn=true;render();setTimeout(()=>{if(peer===pr)join(code,name)},2500);return}}
+    quit(V?'Связь с ведущим потеряна. Войдите снова.':why);
+  };
+  pr.on('open',id=>{
+    myId=id;const cn=conn=pr.connect('bunker-'+code,{reliable:true});
+    cn.on('open',()=>{lastMsg=Date.now();cn.send({t:'join',name,av:localStorage.av||'',tok});
+      hb=setInterval(()=>{if(!V)return;if(cn.open)cn.send({t:'ping'});if(Date.now()-lastMsg>14000)lost('')},4000)});
+    cn.on('data',d=>{lastMsg=Date.now();
+      if(d.t=='pong')return;
+      if(d.t=='kick')return quit('Ведущий исключил вас из комнаты.');
+      if(d.t=='gone'){if(!sessionStorage.room)return quit('Вы больше не в комнате.');reconn=true;if(!lostAt)lostAt=Date.now();return join(code,name)}
+      if(d.t=='s'){V=d.v;err='';reconn=false;lostAt=0;if(location.hash)try{history.replaceState(null,'',location.pathname+location.search)}catch(e){}}
+      else if(d.t=='err'){if(V)return quit(d.m);err=d.m}
+      render()});
+    cn.on('close',()=>lost('Связь с ведущим потеряна.'));
   });
-  peer.on('error',e=>{err=e.type=='peer-unavailable'?'Комната не найдена':'Ошибка соединения: '+e.type;render()});
-  setTimeout(()=>{if(!V&&!err){err='Не удалось подключиться. Попробуйте другую сеть.';render()}},12000);
+  pr.on('error',e=>{if(e.type=='peer-unavailable'&&!V)return quit('Комната не найдена');lost(e.type=='peer-unavailable'?'Комната не найдена':'Ошибка соединения: '+e.type)});
+  setTimeout(()=>{if(!V&&!err&&peer===pr)quit('Не удалось подключиться. Попробуйте другую сеть.')},12000);
 }
 const act=d=>isHost?hostAct(myId,d):(conn&&conn.open&&conn.send(d));
 function leave(){
-  if(V&&V.phase!='end'&&!confirm('Выйти из комнаты?'))return;
+  if(V&&V.phase!='end'&&!confirm(isHost&&V.players.length>1?'Вы создатель комнаты. Если выйти, игра закончится для всех. Выйти?':'Выйти из комнаты?'))return;
+  clearInterval(hb);clearInterval(wd);sessionStorage.removeItem('room');reconn=false;lostAt=0;
   try{peer&&peer.destroy()}catch(e){}
   peer=conn=null;conns={};S=V=null;isHost=false;tab='';lastPh='';err='';codeIn='';lastRoll=null;showCode=false;
   try{history.replaceState(null,'',location.pathname+location.search)}catch(e){}
@@ -430,6 +488,7 @@ function lobby(){
   const me=V.host==V.you,link=location.href.split('#')[0]+'#'+V.code;
   if(tab=='rules')return rules();
   if(tab=='cfg'&&me)return cfgTab();
+  if(tab=='adm'&&me)return admTab();
   if(tab=='pick'&&me)return P(h('h2',{},'Выбор катастрофы и бункера'),selUI());
   const cb=B('Скопировать',()=>{navigator.clipboard&&navigator.clipboard.writeText(link);cb.firstChild.textContent='Скопировано ✔';setTimeout(()=>cb.firstChild.textContent='Скопировать',1800)});
   return P(h('div',{c:'plaque'},h('div',{c:'hint'},'Код комнаты (нажмите на код, чтобы скопировать)'),h('div',{c:'row',style:'justify-content:center;flex-wrap:nowrap'},codeEl('div','big code'),eyeBtn())),
@@ -467,6 +526,7 @@ function game(){
   const pending=V.players.filter(p=>p.alive&&!p.acted).length,voted=V.players.filter(p=>p.voted).length;
   const cp=V.players.find(p=>p.id==V.cur);
   if(tab=='rules')return rules();
+  if(tab=='adm'&&me)return admTab();
   if(tab=='world')return P(h('h2',{},'Катастрофа'),scene(V.dImg),h('p',{c:'txt'},V.disaster||'—'),h('hr',{c:'golden'}),h('h2',{},'Бункер'),scene(V.bImg),h('p',{c:'txt'},V.bunker||'—'),secBox());
   if(tab=='end')return P(h('h2',{},'Концовка'),h('div',{c:'badge'},ENDN[V.endKey]||''),scene(V.eImg),h('p',{c:'txt'},V.ending||'—'),secBox(),h('hr',{c:'golden'}),
     h('h3',{},'Свиток судьбы'),checkList(false),scoreEl(),h('hr',{c:'golden'}),
@@ -500,17 +560,19 @@ function render(){
   if(V&&V.phase=='lobby'&&a&&(a.tagName=='TEXTAREA'||a.classList.contains('ed'))){dirty=true;return}
   dirty=false;
   if(V&&V.phase!=lastPh){lastPh=V.phase;if(V.phase=='end')tab='end';else if(V.phase!='vote')tab=''}
-  const tabs=!V?[]:V.phase=='lobby'?(V.host==V.you?[['','Сбор'],['cfg','Настройки игры'],['pick','Выбор'],['rules','Правила']]:[['','Сбор'],['rules','Правила']]):
-    [['','Досье'],['world','Мир'],['log','Журнал'],['rules','Правила'],...(V.phase=='end'?[['end','Концовка']]:[])];
+  const tabs=!V?[]:V.phase=='lobby'?(V.host==V.you?[['','Сбор'],['cfg','Настройки игры'],['pick','Выбор'],['adm','Игроки'],['rules','Правила']]:[['','Сбор'],['rules','Правила']]):
+    [['','Досье'],['world','Мир'],['log','Журнал'],['rules','Правила'],...(V.host==V.you?[['adm','Игроки']]:[]),...(V.phase=='end'?[['end','Концовка']]:[])];
   if(!tabs.some(t=>t[0]==tab))tab='';
   $.replaceChildren(h('div',{c:'wrap'},
     h('header',{},h('h1',{style:'font-size:44px'},'Бункер'),V?h('div',{c:'row'},h('span',{style:'display:inline-flex;align-items:center;gap:8px'},'Комната ',codeEl('b'),eyeBtn()),h('button',{c:'tab',on:{click:leave}},'Выйти')):''),
     err?h('p',{c:'err'},err):'',
+    reconn?h('p',{c:'err'},'Связь потеряна, переподключаемся…'):'',
     tabs.length?h('div',{c:'tabs'},tabs.map(t=>h('button',{c:'tab'+(tab==t[0]?' on':''),on:{click:()=>{tab=t[0];render()}}},t[1]))):'',
     !V?home():V.phase=='lobby'?lobby():game()),miniMe());
   if(V){if(lastRoll===null)lastRoll=V.roll?V.roll.seq:0;else if(V.roll&&V.roll.seq>lastRoll){lastRoll=V.roll.seq;playRoll(V.roll)}}
 }
 render();
+try{const r=JSON.parse(sessionStorage.room||'null');if(r&&r.code&&r.name){nameIn=r.name;join(r.code,r.name)}}catch(e){}
 </script>
 </body>
 </html>
