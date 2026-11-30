@@ -161,7 +161,7 @@ const meta=t=>{let img='',flaw='';const body=String(t||'').split('\n').filter(l=
 const ttl=b=>meta(b).body.split('\n')[0].replace(/\.$/,'').slice(0,40)||'Без названия';
 const sp=s=>{const i=s.indexOf('~');return i<0?[s.trim(),'']:[s.slice(0,i).trim(),s.slice(i+1).trim()]};
 function resolve(){
-  const A=allP(),ns=opt.dm=='rand'?(opt.all?Object.keys(A).filter(n=>n!=EMPTY.name):opt.dp.filter(n=>n==cfg.name||n in A)):[];
+  const A=allP(),ns=opt.all?Object.keys(A).filter(n=>n!=EMPTY.name):opt.dp.filter(n=>n==cfg.name||n in A);
   const n=ns.length?ns[Math.floor(Math.random()*ns.length)]:cfg.name,src=n==cfg.name?cfg:A[n];
   let bl=blocks(src.bunker);const f=bl.filter(b=>(opt.bp[n]||[]).includes(ttl(b)));if(f.length)bl=f;
   return{...src,bunker:bl[Math.floor(Math.random()*bl.length)]||'',seats:cfg.seats||src.seats||''};
@@ -169,59 +169,20 @@ function resolve(){
 const ck=(type,on,f,nm)=>{const e=h('input',{type,style:'width:auto;margin-right:6px;accent-color:#f2c55c',...(nm?{name:nm}:{}),on:{change:f}});e.checked=!!on;return e};
 const tile=(on,f,txt)=>h('button',{c:'tile'+(on?' on':''),type:'button',on:{click:f}},h('span',{c:'tk'},on?'✔':''),h('span',{},txt));
 function selUI(){
-  const A=allP(),rand=opt.dm=='rand',ns=rand?[...new Set([cfg.name,...Object.keys(A)])].filter(n=>n!=EMPTY.name||n==cfg.name):[cfg.name];
-  const set=(k,v)=>{opt[k]=v;so();render()},isS=n=>!!opt.all||opt.dp.includes(n),cnt=ns.filter(isS).length;
+  const A=allP(),ns=[...new Set([cfg.name,...Object.keys(A)])].filter(n=>n!=EMPTY.name||n==cfg.name);
+  const isS=n=>!!opt.all||opt.dp.includes(n),cnt=ns.filter(isS).length;
   const flip=n=>{if(opt.all){opt.all=false;opt.dp=ns.filter(x=>x!=n)}else opt.dp=opt.dp.includes(n)?opt.dp.filter(x=>x!=n):[...opt.dp,n];so();render()};
-  return h('div',{},
-    h('div',{c:'sel'},h('h2',{},'1. Катастрофа'),
-      tile(!rand,()=>set('dm','one'),'Одна: текущий пресет («'+cfg.name+'»)'),
-      tile(rand,()=>set('dm','rand'),'Случайная из выбранных пресетов'),
-      rand?h('div',{},h('hr',{c:'golden'}),
-        tile(!!opt.all,()=>{opt.all=!opt.all;if(!opt.all)opt.dp=[];so();render()},'Выбрать все пресеты'),
-        h('p',{c:'hint'},opt.all?'Выбраны все пресеты ('+ns.length+'). Новые подтянутся сами.':cnt?'Отмечено пресетов: '+cnt+' из '+ns.length:'Ничего не отмечено, поэтому будет взят текущий пресет.')):null),
-    h('div',{c:'sel'},h('h2',{},'2. Бункер'),
-      h('p',{c:'hint'},'Отметьте один бункер, и выпадет именно он. Несколько, и будет случайный из них. Ни одного, и выпадет случайный из всех бункеров катастрофы.'),
-      ns.map(n=>{const src=n==cfg.name?cfg:A[n],bp=opt.bp[n]||[],on=!rand||isS(n);
-        return h('div',{c:'pcard'+(on?' on':'')},
-          rand?tile(isS(n),()=>flip(n),n):h('h3',{},n),
-          h('div',{c:'chips'},blocks(src.bunker).map(b=>{const x=ttl(b),s=bp.includes(x);
-            return h('button',{c:'chip'+(s?' on':''),type:'button',on:{click:()=>{opt.bp[n]=s?bp.filter(y=>y!=x):[...bp,x];so();render()}}},(s?'✔ ':'')+x)})))}))
-  );
+  return h('div',{c:'sel'},
+    h('p',{c:'hint'},'Отметьте один или несколько пресетов. Если отмечено больше одного, игра выберет случайный. Ничего не отмечено: игра пойдёт по пресету «'+cfg.name+'», открытому в «Настройках игры».'),
+    tile(!!opt.all,()=>{opt.all=!opt.all;if(!opt.all)opt.dp=[];so();render()},'Выбрать все пресеты ('+ns.length+')'),
+    h('p',{c:'hint'},opt.all?'Выбраны все пресеты. Новые подтянутся сами.':cnt?'Отмечено пресетов: '+cnt+' из '+ns.length:'Ничего не отмечено.'),
+    ns.map(n=>{const src=n==cfg.name?cfg:A[n],bp=opt.bp[n]||[],on=isS(n),bl=blocks(src.bunker);
+      return h('div',{c:'pcard'+(on?' on':'')},
+        tile(on,()=>flip(n),n+(n==cfg.name?' (открыт в настройках)':'')),
+        on&&bl.length>1?h('div',{},h('p',{c:'hint',style:'margin:4px 0 0 32px'},'Бункеры этого пресета. Не отмечено ни одного: выпадет случайный. Отмечены: только из них.'),
+          h('div',{c:'chips'},bl.map(b=>{const x=ttl(b),s=bp.includes(x);
+            return h('button',{c:'chip'+(s?' on':''),type:'button',on:{click:()=>{opt.bp[n]=s?bp.filter(y=>y!=x):[...bp,x];so();render()}}},(s?'✔ ':'')+x)}))):null)}));
 }
-/* свиток судьбы */
-const CHK=[
- {q:'Тайна бункера не обернётся для дружины бедой?',g:true},
- {q:'Есть ли кому продолжить род?',g:true},
- {q:'Таится ли среди вошедших смертельный недуг, что нечем исцелить?',g:false},
- {q:'Решён ли вопрос с хлебом и припасами?',g:true},
- {q:'Есть ли чистая вода для питья?',g:true},
- {q:'Есть ли в кладовых целебные снадобья и травы?',g:true},
- {q:'Крепок ли дух выживших?',g:true}];
-const ENDN={good:'✦ Благая концовка ✦',neutral:'✦ Нейтральная концовка ✦',bad:'✦ Мрачная концовка ✦'};
-const score=c=>(c||[]).reduce((s,v,i)=>v==null||!CHK[i]?s:s+(v==CHK[i].g?1:-1),0);
-const ends=s=>({g:(s.endGood||'').trim(),n:(s.endNeutral||s.ending||'').trim(),b:(s.endBad||'').trim()});
-const endsOk=s=>{const e=ends(s);return !!(meta(e.g).body&&meta(e.n).body&&meta(e.b).body)};
-const cand=()=>{const A=allP();if(opt.dm!='rand')return[cfg];const ns=opt.all?Object.keys(A).filter(n=>n!=EMPTY.name):opt.dp.filter(n=>n==cfg.name||n in A);return ns.length?ns.map(n=>n==cfg.name?cfg:A[n]):[cfg]};
-const probs=()=>{const o=[];cand().forEach(s=>{if(!parse(s.deck||'').length)o.push('Пресет «'+s.name+'»: колода пуста.');if(!endsOk(s))o.push('Пресет «'+s.name+'»: не заполнены все три концовки (благая, нейтральная, мрачная). Вкладка «Настройки игры», затем «Концовки».')});return o.slice(0,4)};
-function checkList(ed){const c=V.chk||[];return h('div',{},CHK.map((q,i)=>{const v=c[i],
-  ans=(val,txt)=>h('button',{c:'ans'+(v===val?' on '+(val==q.g?'gd':'bd'):''),type:'button',...(ed?{on:{click:()=>act({t:'chk',i,v:val})}}:{disabled:''})},txt);
-  return h('div',{c:'qrow'},h('div',{c:'qt'},q.q),h('div',{c:'row',style:'gap:8px;flex-wrap:nowrap'},ans(true,'Да'),ans(false,'Нет'),h('span',{c:'big pts '+(v==null?'':v==q.g?'gd':'bd')},v==null?'':v==q.g?'+1':'−1')))}))}
-const scoreEl=()=>{const s=score(V.chk);return h('div',{c:'big score'},'Очки судьбы: '+(s>0?'+':s<0?'−':'')+Math.abs(s))};
-function checkPanel(me){const all=(V.chk||[]).length&&V.chk.every(v=>v!=null);
-  return P(h('h2',{},'Свиток судьбы'),
-    h('p',{c:'hint'},me?'Ответьте «Да» или «Нет» на каждый вопрос. Благие ответы дают очки, дурные отнимают. Все видят ваши отметки.':'Ведущий отвечает на вопросы о судьбе выживших. Следите за свитком.'),
-    checkList(me),scoreEl(),
-    h('p',{c:'hint'},'От +3 очков откроется благая концовка, от −3 мрачная, а между ними нейтральная.'),
-    me?B('Огласить судьбу выживших',()=>act({t:'finish'}),{g:1,d:!all}):h('p',{c:'hint'},'Ждём слова ведущего…'),
-    me&&!all?h('p',{c:'hint'},'Ответьте на все вопросы свитка.'):null)}
-/* код комнаты: скрыт по умолчанию, клик копирует */
-const cp=s=>{try{navigator.clipboard.writeText(s)}catch(e){const x=h('textarea',{style:'position:fixed;opacity:0'},s);document.body.append(x);x.select();try{document.execCommand('copy')}catch(_){}x.remove()}};
-const toast=(m,bad)=>{const e=h('div',{c:'toast',...(bad?{style:'background:#8e2f21;max-width:90vw;text-align:center'}:{})},m);document.body.append(e);setTimeout(()=>e.remove(),bad?6000:1500)};
-const codeEl=(tag,cls)=>h(tag,{c:(cls||'')+' cc',title:'Нажмите, чтобы скопировать код',on:{click:()=>{cp(V.code);toast('Код комнаты скопирован ✔')}}},showCode?V.code:'•••••');
-const EYE='<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">',
-  EYE1=EYE+'<path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>',
-  EYE0=EYE+'<path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"/><line x1="1" y1="1" x2="23" y2="23"/></svg>';
-const eyeBtn=()=>{const e=h('button',{c:'eye',type:'button',title:showCode?'Скрыть код':'Показать код',on:{click:()=>{showCode=!showCode;render()}}});e.innerHTML=showCode?EYE0:EYE1;return e};
 /* аватары: avatars/01.png … avatars/48.png */
 for(let i=1;i<=48;i++){const id=String(i).padStart(2,'0'),im=new Image();im.onload=()=>{AV.push(id);AV.sort();if(document.querySelector('.avgrid'))openPick()};im.src='avatars/'+id+'.png'}
 const avEl=(a,name,s=48)=>{const L=(name||'?').slice(0,1).toUpperCase(),e=h('span',{c:'av',style:'--s:'+s+'px'});
@@ -495,7 +456,7 @@ function lobby(){
   const me=V.host==V.you,link=location.href.split('#')[0]+'#'+V.code;
   if(tab=='rules')return rules();
   if(tab=='cfg'&&me)return cfgTab();
-  if(tab=='pick'&&me)return P(h('h2',{},'Выбор катастрофы и бункера'),selUI());
+  if(tab=='pick'&&me)return P(h('h2',{},'Пресеты для игры'),selUI());
   const cb=B('Скопировать',()=>{navigator.clipboard&&navigator.clipboard.writeText(link);cb.firstChild.textContent='Скопировано ✔';setTimeout(()=>cb.firstChild.textContent='Скопировать',1800)});
   return P(h('div',{c:'plaque'},h('div',{c:'hint'},'Код комнаты (нажмите на код, чтобы скопировать)'),h('div',{c:'row',style:'justify-content:center;flex-wrap:nowrap'},codeEl('div','big code'),eyeBtn())),
     h('div',{c:'row'},h('input',{value:showCode?link:link.split('#')[0]+'#•••••',readonly:'',style:'flex:1;width:auto',on:{focus:e=>e.target.select()}}),cb),
@@ -507,7 +468,7 @@ function lobby(){
     me?h('div',{},h('h2',{},'Подготовка'),
       h('p',{c:'hint'},'Пресет «'+cfg.name+'». Тексты и колоду меняйте на вкладке «Настройки игры».'),
       h('label',{},'Мест в бункере',h('input',{c:'ed',type:'number',min:1,value:cfg.seats||'',placeholder:'по умолчанию половина игроков',on:{input:e=>{cfg.seats=e.target.value;sv()},blur:lazy}})),
-      h('p',{c:'hint'},'Катастрофа: '+(opt.dm=='rand'&&(opt.all||opt.dp.length)?'случайная из '+(opt.all?'всех пресетов':opt.dp.length+' пресетов'):cfg.name)+'. Менять на вкладке «Выбор».'),
+      h('p',{c:'hint'},'Пресет: '+(opt.all?'случайный из всех':opt.dp.length>1?'случайный из '+opt.dp.length+' отмеченных':opt.dp.length==1?opt.dp[0]:cfg.name)+'. Менять на вкладке «Выбор».'),
       B('Начать игру',()=>act({t:'start',cfg:resolve()}),{g:1,d:V.players.length<2||!!probs().length}),
       probs().map(x=>h('p',{c:'hint'},x)),
       V.players.length<2?h('p',{c:'hint'},'Нужно минимум два игрока.'):'')
