@@ -127,6 +127,14 @@ deck:`@опыт: Новичок ~ учится, часто ошибается | 
 Тайна: Сын беглого барона | Служит тёмному культу | Знает путь через Топи | Бывший наёмник | Говорит с воронами | Должен гильдии воров кучу золота
 Дар: Лечит прикосновением | Призывает дождь | Видит ложь | Укрощает зверей | Заговаривает оружие | Поднимает дух отряда`};
 const ABC='ABCDEFGHJKLMNPQRSTUVWXYZ23456789',$=document.getElementById('app');
+/* Если у кого-то не подключается из-за сети (файрвол, корпоративный wi-fi, мобильный оператор),
+   впишите сюда данные TURN-сервера, например: {urls:'turn:ваш.сервер:443',username:'...',credential:'...'} */
+const TURN=[
+  {urls:'turn:free.expressturn.com:3478',username:'000000002111417381',credential:'p9zYJJNLngtIwUz/Z4eC5UtrgXs='},
+  /* В пароле одинаково выглядят заглавная I и строчная l. Первый вариант с I, второй с l. Когда выяснится, какой рабочий, второй вариант удалите. */
+  {urls:'turn:free.expressturn.com:3478',username:'000000002111417381',credential:'p9zYJJNLngtlwUz/Z4eC5UtrgXs='}
+];
+const PO={config:{iceServers:[{urls:'stun:stun.l.google.com:19302'},{urls:'stun:global.stun.twilio.com:3478'},...TURN]}};
 let isHost=false,peer,conn,conns={},S=null,V=null,myId='',err='',tab='',dirty=false,lastPh='';
 let cfg=JSON.parse(localStorage.cfg||'null')||{...PREGEN},presets=JSON.parse(localStorage.presets||'{}'),repoP={};
 const EMPTY={name:'Пустой шаблон',seats:'',disaster:'',bunker:'',endGood:'',endNeutral:'',endBad:'',deck:''};
@@ -208,7 +216,7 @@ function checkPanel(me){const all=(V.chk||[]).length&&V.chk.every(v=>v!=null);
     me&&!all?h('p',{c:'hint'},'Ответьте на все вопросы свитка.'):null)}
 /* код комнаты: скрыт по умолчанию, клик копирует */
 const cp=s=>{try{navigator.clipboard.writeText(s)}catch(e){const x=h('textarea',{style:'position:fixed;opacity:0'},s);document.body.append(x);x.select();try{document.execCommand('copy')}catch(_){}x.remove()}};
-const toast=m=>{const e=h('div',{c:'toast'},m);document.body.append(e);setTimeout(()=>e.remove(),1500)};
+const toast=(m,bad)=>{const e=h('div',{c:'toast',...(bad?{style:'background:#8e2f21;max-width:90vw;text-align:center'}:{})},m);document.body.append(e);setTimeout(()=>e.remove(),bad?6000:1500)};
 const codeEl=(tag,cls)=>h(tag,{c:(cls||'')+' cc',title:'Нажмите, чтобы скопировать код',on:{click:()=>{cp(V.code);toast('Код комнаты скопирован ✔')}}},showCode?V.code:'•••••');
 const EYE='<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">',
   EYE1=EYE+'<path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>',
@@ -254,27 +262,24 @@ function playRoll(r){
   step();
 }
 
-function admTab(){
-  return P(h('h2',{},'Игроки'),
-    h('p',{c:'hint'},'Роль ведущего можно передать любому игроку, который сейчас в сети. Создатель комнаты должен оставаться на странице: игра идёт на его устройстве. Выгнанный игрок не сможет войти снова.'),
-    V.players.filter(p=>p.id!=V.you).map(p=>h('div',{c:'qrow'},
-      h('div',{c:'row',style:'gap:10px;flex-wrap:nowrap'},avEl(p.av,p.name,40),h('span',{},p.name+(p.online?'':' (нет связи)')),p.id==V.srv?h('span',{c:'badge'},'создатель комнаты'):null),
-      h('div',{c:'row',style:'gap:8px'},
-        B('Сделать ведущим',()=>{if(confirm('Передать роль ведущего игроку «'+p.name+'»? Вы станете обычным игроком.'))act({t:'give',to:p.id})},{d:!p.online}),
-        p.id==V.srv?null:B('Выгнать',()=>{if(confirm('Выгнать «'+p.name+'» из комнаты?'))act({t:'kick',to:p.id})})))),
-    V.players.length<2?h('p',{c:'hint'},'Других игроков пока нет.'):null);
-}
+const adm=(p,st)=>V.host==V.you&&p.id!=V.you?h('div',{c:'row',style:st||'gap:6px;margin-left:auto'},
+  h('button',{c:'mini',type:'button',title:'Передать роль ведущего',...(p.online?{}:{disabled:''}),on:{click:()=>{if(confirm('Передать роль ведущего игроку «'+p.name+'»? Вы станете обычным игроком.'))act({t:'give',to:p.id})}}},'♛ Передать'),
+  p.id==V.srv?null:h('button',{c:'mini',type:'button',title:'Выгнать из комнаты',on:{click:()=>{if(confirm('Выгнать «'+p.name+'» из комнаты?'))act({t:'kick',to:p.id})}}},'✖ Выгнать')):null;
 /* ---------- ведущий ---------- */
 const L=t=>{S.log.push({r:S.round,t});if(S.log.length>150)S.log.shift()};
 const cur=()=>S.order.find(o=>S.players[o].alive&&!S.players[o].acted);
 function create(name){
   isHost=true;
   const code=[...Array(5)].map(()=>ABC[Math.floor(Math.random()*ABC.length)]).join('');
-  peer=new Peer('bunker-'+code);
-  peer.on('open',id=>{myId=id;S={phase:'lobby',round:1,total:0,seats:0,msg:'',log:[],disaster:'',bunker:'',ending:'',hostId:id,code,players:{[id]:{name,cards:[],alive:true,vote:null,acted:false,on:true,av:localStorage.av||''}},order:[id],srvId:id,ban:[],rs:0,roll:null,secretId:null,secret:''};bc()});
+  peer=new Peer('bunker-'+code,PO);
+  peer.on('open',id=>{if(S)return;myId=id;S={phase:'lobby',round:1,total:0,seats:0,msg:'',log:[],disaster:'',bunker:'',ending:'',hostId:id,code,players:{[id]:{name,cards:[],alive:true,vote:null,acted:false,on:true,av:localStorage.av||''}},order:[id],srvId:id,ban:[],rs:0,roll:null,secretId:null,secret:''};bc()});
   peer.on('connection',c=>{c.on('data',d=>hostAct(c.peer,d,c));c.on('close',()=>{const p=S&&S.players[c.peer];if(p&&p.on!==false&&conns[c.peer]===c){off(p);bc()}})});
   clearInterval(wd);wd=setInterval(watch,3000);
-  peer.on('error',e=>{if(e.type=='unavailable-id'&&!S){peer.destroy();create(name)}else{err='Ошибка соединения: '+e.type;render()}});
+  peer.on('error',e=>{
+    if(e.type=='unavailable-id'&&!S){peer.destroy();create(name)}
+    else if(e.type=='peer-unavailable'){if(Date.now()-(window._pu||0)>30000){window._pu=Date.now();toast('Кто-то пытался зайти, но соединение не установилось. Чаще всего виновата сеть игрока или ваша: файрвол, VPN, корпоративные политики.',1)}}
+    else{err=(['network','server-error','socket-error','socket-closed'].includes(e.type)?'Нет связи с сервером комнат (':'Ошибка соединения (')+e.type+'). Возможно, сеть блокирует подключение.';render()}});
+  peer.on('disconnected',()=>setTimeout(()=>{try{if(peer&&!peer.destroyed)peer.reconnect()}catch(e){}},2000));
 }
 function hostAct(id,d,c){
   const p=S.players[id];
@@ -389,7 +394,7 @@ function quit(m){
 }
 function join(code,name){
   code=code.toUpperCase();sessionStorage.room=JSON.stringify({code,name});
-  clearInterval(hb);const old=peer,pr=peer=new Peer();try{old&&old.destroy()}catch(e){}
+  clearInterval(hb);const old=peer,pr=peer=new Peer(PO);try{old&&old.destroy()}catch(e){}
   let dead=false;
   const lost=why=>{
     if(dead||peer!==pr)return;dead=true;clearInterval(hb);try{pr.destroy()}catch(e){}
@@ -490,15 +495,15 @@ function lobby(){
   const me=V.host==V.you,link=location.href.split('#')[0]+'#'+V.code;
   if(tab=='rules')return rules();
   if(tab=='cfg'&&me)return cfgTab();
-  if(tab=='adm'&&me)return admTab();
   if(tab=='pick'&&me)return P(h('h2',{},'Выбор катастрофы и бункера'),selUI());
   const cb=B('Скопировать',()=>{navigator.clipboard&&navigator.clipboard.writeText(link);cb.firstChild.textContent='Скопировано ✔';setTimeout(()=>cb.firstChild.textContent='Скопировать',1800)});
   return P(h('div',{c:'plaque'},h('div',{c:'hint'},'Код комнаты (нажмите на код, чтобы скопировать)'),h('div',{c:'row',style:'justify-content:center;flex-wrap:nowrap'},codeEl('div','big code'),eyeBtn())),
     h('div',{c:'row'},h('input',{value:showCode?link:link.split('#')[0]+'#•••••',readonly:'',style:'flex:1;width:auto',on:{focus:e=>e.target.select()}}),cb),
     h('div',{c:'cols',style:'margin-top:14px'},
     h('div',{},h('h2',{},'Дружина ('+V.players.length+')'),
-      V.players.map(p=>h('div',{c:'seat'+(p.online?'':' off')},avEl(p.av,p.name,40),h('span',{},p.name),p.id==V.host?h('span',{c:'badge'},'♛ ведущий'):null)),
-      V.players.length<2?h('div',{c:'seat empty'},'Ждём путников…'):null),
+      V.players.map(p=>h('div',{c:'seat'+(p.online?'':' off')},avEl(p.av,p.name,40),h('span',{},p.name),p.id==V.host?h('span',{c:'badge'},'♛ ведущий'):null,adm(p))),
+      V.players.length<2?h('div',{c:'seat empty'},'Ждём путников…'):null,
+      me&&V.players.length>1?h('p',{c:'hint'},'♛ Передать: отдать роль ведущего игроку, который в сети. ✖ Выгнать: игрок не сможет войти снова. Создатель комнаты должен оставаться на странице, игра идёт на его устройстве.'):null),
     me?h('div',{},h('h2',{},'Подготовка'),
       h('p',{c:'hint'},'Пресет «'+cfg.name+'». Тексты и колоду меняйте на вкладке «Настройки игры».'),
       h('label',{},'Мест в бункере',h('input',{c:'ed',type:'number',min:1,value:cfg.seats||'',placeholder:'по умолчанию половина игроков',on:{input:e=>{cfg.seats=e.target.value;sv()},blur:lazy}})),
@@ -521,6 +526,7 @@ function dossier(p,mine){
         c.v==null?h('span',{c:'red'},'засекречено'):c.h?h('span',{c:'tipv','data-tip':c.h},c.v):c.v,
         you&&turn&&!c.open?h('button',{c:'mini',on:{click:()=>act({t:'reveal',i})}},'Раскрыть'):null)])),
     voting?h('button',{c:'vote'+(mine.mv==p.id?' on':''),on:{click:()=>act({t:'vote',to:p.id})}},mine.mv==p.id?'Ваш голос':'Голосовать против'):null,
+    adm(p,'gap:6px;margin-top:8px'),
     !p.alive?h('div',{c:'stamp'},'Изгнан'):end?h('div',{c:'stamp ok'},'Выжил'):null);
 }
 function game(){
@@ -528,7 +534,6 @@ function game(){
   const pending=V.players.filter(p=>p.alive&&!p.acted).length,voted=V.players.filter(p=>p.voted).length;
   const cp=V.players.find(p=>p.id==V.cur);
   if(tab=='rules')return rules();
-  if(tab=='adm'&&me)return admTab();
   if(tab=='world')return P(h('h2',{},'Катастрофа'),scene(V.dImg),h('p',{c:'txt'},V.disaster||'—'),h('hr',{c:'golden'}),h('h2',{},'Бункер'),scene(V.bImg),h('p',{c:'txt'},V.bunker||'—'),secBox());
   if(tab=='end')return P(h('h2',{},'Концовка'),h('div',{c:'badge'},ENDN[V.endKey]||''),scene(V.eImg),h('p',{c:'txt'},V.ending||'—'),secBox(),h('hr',{c:'golden'}),
     h('h3',{},'Свиток судьбы'),checkList(false),scoreEl(),h('hr',{c:'golden'}),
@@ -562,8 +567,8 @@ function render(){
   if(V&&V.phase=='lobby'&&a&&(a.tagName=='TEXTAREA'||a.classList.contains('ed'))){dirty=true;return}
   dirty=false;
   if(V&&V.phase!=lastPh){lastPh=V.phase;if(V.phase=='end')tab='end';else if(V.phase!='vote')tab=''}
-  const tabs=!V?[]:V.phase=='lobby'?(V.host==V.you?[['','Сбор'],['cfg','Настройки игры'],['pick','Выбор'],['adm','Игроки'],['rules','Правила']]:[['','Сбор'],['rules','Правила']]):
-    [['','Досье'],['world','Мир'],['log','Журнал'],['rules','Правила'],...(V.host==V.you?[['adm','Игроки']]:[]),...(V.phase=='end'?[['end','Концовка']]:[])];
+  const tabs=!V?[]:V.phase=='lobby'?(V.host==V.you?[['','Сбор'],['cfg','Настройки игры'],['pick','Выбор'],['rules','Правила']]:[['','Сбор'],['rules','Правила']]):
+    [['','Досье'],['world','Мир'],['log','Журнал'],['rules','Правила'],...(V.phase=='end'?[['end','Концовка']]:[])];
   if(!tabs.some(t=>t[0]==tab))tab='';
   $.replaceChildren(h('div',{c:'wrap'},
     h('header',{},h('h1',{style:'font-size:44px'},'Бункер'),V?h('div',{c:'row'},h('span',{style:'display:inline-flex;align-items:center;gap:8px'},'Комната ',codeEl('b'),eyeBtn()),h('button',{c:'tab',on:{click:leave}},'Выйти')):''),
